@@ -1,0 +1,19 @@
+{
+  "name": "musagetes",
+  "owner": {
+    "name": "luoy2"
+  },
+  "plugins": [
+    {
+      "name": "musagetes",
+      "source": "./plugin",
+      "description": "Put reports and questions on the owner's phone; the answers come back to this session"
+    },
+    {
+      "name": "musagetes-connect",
+      "source": "./connect",
+      "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal"
+    }
+  ],
+  "description": "Musagetes: conduct your agents from your phone"
+}

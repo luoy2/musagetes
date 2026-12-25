@@ -1,0 +1,10 @@
+{
+  "local": "http://127.0.0.1:58470",
+  "public": "https://your-computer.your-tailnet.ts.net:8443",
+  "data": "~/.local/state/musagetes",
+  "state": "~/.local/state/musagetes-monitor",
+  "backup": "~/.local/state/musagetes-backup",
+  "send": ["command", "that reads one JSON message on its standard input and exits with 0 once it is sent"],
+  "message": {"to": ["who is told"]},
+  "weekly": {"to": ["who goes through the issues"], "body": "Go through the open issues: put together what is the same, and see whether each bug is still there."}
+}

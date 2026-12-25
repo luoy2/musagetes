@@ -1,0 +1,176 @@
+# Musagetes on your own Linux computer
+
+> **The image has not been built yet**: there was no Docker where this was written. What was run, and how, stands at the end.
+
+## What you need
+
+- A computer that is always on, with Docker and its Compose plugin.
+- An address with HTTPS that your phone reaches. Without HTTPS a phone gives neither microphone nor notifications.
+- For speech: your own key, see below. Questions, taps and typed answers work without one.
+- `git`, Python 3.12 and `uv` on every computer where your agents run.
+
+## Start
+
+    git clone <this repository> musagetes && cd musagetes
+    (umask 077; for n in POSTGRES_PASSWORD MUSAGETES_PASSWORD; do echo "$n=$(openssl rand -hex 24)"; done > .env)
+    echo "TZ=Europe/Berlin" >> .env                  # yours: the backup is made after four in the morning
+    docker compose up -d
+    curl http://127.0.0.1:58470/health               # {"ok": true}
+
+`setup` makes the tables and ends; then the service starts. The first password is the administrator's, for the tables and the
+backup. With the second the program does everything else, as `musagetes_app`, which sees one person's rows at a time.
+Both take effect when the database is made: to change one later, change it in Postgres (`\password`) and in `.env`. Keep `.env`: it is in no backup.
+
+Postgres is on no network but that of the two containers. The service is on `127.0.0.1` of the computer; leave it there, since a port that
+Docker publishes goes past `ufw`.
+
+## Sign-in
+
+Make a settings file of your own (see Speech, below) and add the address people use, and who vouches for them:
+
+    "address": "https://musagetes.example.org",
+    "sign_in": { "with": "code" }
+
+`docker compose exec musagetes ./musagetes invite Anna` prints a link for Anna. It is good once, for a day. The same name is the same person.
+Somebody who is signed in adds their other phone or browser themselves, at `/connections`: it shows a code that is good for ten minutes.
+
+With an OpenID provider, such as Google, people need no link:
+
+    "sign_in": { "with": "openid", "name": "Google", "issuer": "https://accounts.google.com", "client_id": "…",
+                 "client_secret_command": "printenv SIGN_IN_SECRET", "join": ["anna@example.org", "@example.org"] }
+
+Register `https://musagetes.example.org/signed-in` there as the redirect address. `join` says whose mail address may come in; `"anyone"` lets everybody in whose mail address is verified there, five an hour from one place, and
+they use your speech key: the service then starts only with all the limits below. Everybody sees only their own things.
+
+Everybody uses the same speech key and the same disk. What one person may use of it, in 30 days and altogether:
+
+    "limits": { "speech_minutes": 900, "reports": 600, "storage_mb": 2000, "speech_minutes_a_day_for_all": 1000 }
+
+Without `limits` there are none. The last is for all of them together, by the day of the database. A recording that has begun is always finished. Minutes are reckoned from the size of the sound as phones record it.
+
+Without `sign_in` the service takes the header `Tailscale-User-Login` as proof. Whoever reaches the port can write that header, so then nothing may stand
+in front of it except `tailscale serve`.
+
+## Speech
+
+Speech recognition is Doubao (Volcengine), OpenAI or Grok, with your own key. For Doubao, with its streaming recognition (`volc.seedasr.sauc.duration`), put into `.env`:
+
+    SPEECH_APP_ID=…
+    SPEECH_ACCESS_KEY=…
+
+and run `docker compose up -d` again. The sound goes to that service and to no other.
+
+For OpenAI put `SPEECH_KEY=…` there, and into the settings file `"speech": { "vendor": "openai", "key_command": "printenv SPEECH_KEY" }`.
+
+For Grok the same with `"vendor": "grok"`. By its documentation it keeps requests and answers for 30 days, unless the team turns on Zero Data Retention in its console.
+
+Anything else is set in the configuration file. Copy the one of the image and put yours in its place, in `compose.override.yaml`:
+
+    cp config.docker.json config.json                # must be readable for everybody: the container has a user of its own
+
+    services:
+      musagetes:
+        volumes: ["./config.json:/app/config.docker.json:ro"]
+
+A key is never in this file. It names the command that prints the key: `printenv SPEECH_APP_ID`, or `cat /run/secrets/speech_app_id`.
+`config.example.json` shows `vision`, the model that sums up when an agent cannot be reached; the README says what `keep_sound` does.
+
+## Your agents
+
+Any agent that speaks MCP needs one link, `https://musagetes.example.org/mcp`. It opens the browser once, and there you agree:
+
+    claude mcp add --transport http --scope user musagetes https://musagetes.example.org/mcp
+    codex mcp add musagetes --url https://musagetes.example.org/mcp && codex mcp login musagetes
+
+For Claude Code there is also a small plugin, `connect/`: once you have not written in a session for five minutes, a question it would open in the terminal goes to Musagetes instead.
+It remembers the time of your last message, on that computer only.
+
+Claude Code goes on by itself when an answer comes, also after the session was closed and opened again. Codex gets it while it waits, or when you speak to it next.
+
+Behind Tailscale, without `address`, agents use the command line and the plugin instead:
+
+On the computer that runs the containers, in the same folder:
+
+    uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.lock
+    mkdir -p ~/.local/bin && ln -s "$PWD/musagetes" ~/.local/bin/musagetes
+    mkdir -p -m 700 ~/.local/state/musagetes
+    (umask 077; docker compose exec -T musagetes cat /state/computer.json > ~/.local/state/musagetes/computer.json)
+    musagetes sessions                               # inside Claude Code: this session
+
+Then the two lines for the plugin from the [README](../README.md). A Codex thread is woken only where the service itself runs, so not yet
+from a container. A second computer has no way in yet.
+
+## Backup
+
+Each night the database and the files go to the volume `backup`: seven dumps, one for each day of the week. After 26 hours without one `/health` answers with an
+error, and Docker calls the container unhealthy. That volume is on the same disk. Put a folder of another disk or machine in its place,
+in `compose.override.yaml`; it has to belong to user 10001:
+
+    volumes:
+      backup: { driver_opts: { type: none, o: bind, device: /mnt/other/musagetes } }
+
+Do this before the first start, or remove the old volume (`docker volume rm musagetes_backup`). Two keys are not in the backup. Without them the phones have to be allowed notifications again, so copy them once:
+
+    docker compose cp musagetes:/state/seal.key . && docker compose cp musagetes:/state/vapid.pem .
+
+## Back from a backup
+
+The number is the day of the week, 0 is Monday. What was in use stays as database `before`.
+
+    docker compose stop musagetes
+    docker compose run --rm setup                    # on a new computer: the logins, which are in no dump
+    docker compose run --rm --entrypoint sh setup -ec '
+      export PGHOST=postgres PGUSER=$MUSAGETES_ADMIN PGPASSWORD=$MUSAGETES_ADMIN_PASSWORD
+      createdb restored
+      pg_restore --exit-on-error -d restored /backup/musagetes-3.dump
+      psql -d postgres -c "alter database musagetes rename to before" -c "alter database restored rename to musagetes"
+      rsync -a /backup/files /state/'
+    docker compose up -d                             # also the steps that are newer than the dump
+
+On a new computer put `seal.key` and `vapid.pem` back into `/state` before that last line, owned by user 10001.
+
+## Updating
+
+    git pull && docker compose build --pull && docker compose pull postgres && docker compose up -d
+
+`setup` runs first and only adds to the tables. Postgres stays at 17: another major version cannot read its folder, it needs a dump and the way back above.
+
+## HTTPS in front
+
+With [Caddy](https://caddyserver.com) on the same computer, which gets its certificate by itself:
+
+    musagetes.example.org {
+        reverse_proxy 127.0.0.1:58470 {
+            header_up -Tailscale-User-Login
+        }
+    }
+
+Keep the `header_up` line: it takes away the header that only `tailscale serve` may write. Caddy itself sets `X-Forwarded-Proto`, by which the cookie becomes `Secure`.
+
+With Tailscale instead, only for your own devices: `tailscale serve --bg --https=8443 http://127.0.0.1:58470`.
+
+## Settings from the environment
+
+| Name | Without it | |
+|---|---|---|
+| `MUSAGETES_ADDRESS` | `127.0.0.1` | where it listens; `0.0.0.0` in the image |
+| `MUSAGETES_PORT` | `58470` | |
+| `MUSAGETES_STATE` | `~/.local/state/musagetes` | files and keys; `/state` in the image |
+| `MUSAGETES_CONFIG` | `~/.config/musagetes/config.json` | `/app/config.docker.json` in the image |
+| `MUSAGETES_SETTINGS` | that file | all of its JSON at once, for a container without a file of its own |
+| `MUSAGETES_DATABASE` | `database` in that file | as libpq writes it: `host=… dbname=… user=musagetes_app password=…` |
+| `MUSAGETES_ADMIN`, `MUSAGETES_ADMIN_PASSWORD` | the system user, on a socket | who makes the tables and the backup, in the same database. `serve` runs without them, but then makes no backup |
+
+| `MUSAGETES_BACKUP_PASSWORD` | no such login | for `setup`: makes `musagetes_backup`, a login that only reads, for the nightly dump |
+
+The service in one place, its pages in another, and nothing on its disk: [hosted.md](hosted.md).
+
+A Postgres of your own does as well: version 17, and an administrator who may create roles and databases and passes row security.
+
+## What was tried
+
+On 2026-12-25, on a Mac without Docker: the files that `.dockerignore` lets through, with the environment of `Dockerfile` and `compose.yaml`, against a
+Postgres 17 over TCP with passwords. Setup twice, start, the health check, SIGTERM (ends with 0 in under a second), a second start, the backup and the way back ran.
+`test_box.py` repeats most of it. `compose.yaml` fits the published schema, and every locked package has a finished wheel for Linux on x86_64 and arm64.
+
+**Not tried:** building the image, `docker compose` itself, the volumes and their owner, Debian's ffmpeg and `pg_dump`, speech from a container, Caddy.

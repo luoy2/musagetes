@@ -1,0 +1,158 @@
+# What the product can do. A new ability is entered here first, as `planned`, in a commit of its own; the code follows.
+# capabilities.py checks it, the service refuses requests that are not entered here, and the chains are what is tested end to end.
+
+[chains]
+"提问到决定" = ["ask", "notify", "find", "answer", "dictate", "undo", "listen", "read"]
+"审阅到答复" = ["send", "notify", "find", "open", "talk", "frame", "live", "pause", "mark", "place", "verdict", "undo", "listen", "read", "snapshot"]
+"回头再看，再答一次" = ["find", "open", "share", "answer", "verdict", "listen", "read"]
+"会话往来" = ["mesh-find", "mesh-send", "listen", "read"]
+"注册，连上 Agent，收到第一封回信" = ["signup", "login", "notify", "find", "send", "talk", "verdict", "ask", "answer", "listen", "read"]
+
+# ---------- what is put before the person ----------
+[ask]
+name = "请人做决定"
+state = "live"
+entries = ["command ask", "POST /agent/put", "tool ask_person", "POST /mcp"]
+
+[send]
+name = "交一份报告"
+state = "live"
+entries = ["command send", "POST /agent/put", "tool send_report", "tool upload_page", "POST /mcp", "POST /upload/*"]
+
+[withdraw]
+name = "收回还没答的问卷和报告"
+state = "planned"
+
+[find]
+name = "列出、搜索、筛选"
+state = "live"
+entries = ["GET /", "GET /api/home", "GET /api/archive", "button next", "button resume", "button exit", "button back", "button fold", "button tale", "button tag", "button clear", "button all", "button more-past", "on .find input input", "on .find input keydown", "on library mousedown"]
+
+[open]
+name = "打开一份，看原文"
+state = "live"
+entries = ["GET /t/*", "GET /report/*", "GET /api/file/*", "GET /api/questions/*", "button q", "button doc", "button view", "button letter", "button product", "button place", "button more", "button step", "on app touchstart", "on app touchend", "frame view", "report view", "report blocks", "report swipe"]
+
+[share]
+name = "分享出去"
+state = "live"
+entries = ["GET /api/file/*", "button share"]
+
+# ---------- what the person answers ----------
+[answer]
+name = "答题：选一个、用自己的话，或要更多背景"
+state = "live"
+entries = ["POST /api/save/*/*", "POST /api/correct/*", "button pick", "button skip", "button other", "button custom", "button context", "button overwrite", "button keep", "on app input", "on app keydown"]
+
+[talk]
+name = "对着报告说话"
+state = "live"
+entries = ["POST /api/start", "POST /api/chunk/*/audio/*", "POST /api/log/*", "POST /api/heard/*", "POST /api/finish/*", "button talk", "button stop"]
+
+[pause]
+name = "停一会儿再接着录，点发送才离开"
+state = "live"
+entries = ["button talk", "button stop", "button check"]
+
+[frame]
+name = "红框：说到哪块圈哪块，点开看说了什么"
+state = "live"
+entries = ["frame marks", "frame mouse", "frame aim", "frame away", "frame voice", "report look", "report where", "report hold", "report free", "report tap", "on over pointerup", "on over wheel"]
+
+[mark]
+name = "改、删、补说过的话"
+state = "live"
+entries = ["GET /api/draft/*", "POST /api/edit/*", "button check", "button edit", "button commit", "button delete", "button add", "frame clip", "report clip"]
+
+[place]
+name = "把说过的一句话换到另一段"
+state = "live"
+entries = ["POST /api/edit/*", "button place", "report tap"]
+
+[verdict]
+name = "给结论并发出：有意见、没有意见、批准"
+state = "live"
+entries = ["POST /api/send/*", "POST /api/verdict/*", "POST /api/correct/*", "button send", "button approve"]
+
+[undo]
+name = "几秒内撤回"
+state = "live"
+entries = ["POST /api/undo/*", "on takeBack click"]
+
+[dictate]
+name = "在输入框里口述"
+state = "live"
+entries = ["POST /api/talk/start", "POST /api/talk/*/*", "POST /api/talk/*/end", "POST /api/talk/*/cancel", "GET /api/talk/*", "button dictate", "button stopDictate", "button cancelDictate"]
+
+# ---------- what the agent gets ----------
+[listen]
+name = "来信时被叫醒，人的和会话的都算"
+state = "live"
+entries = ["command listen", "command channel", "POST /agent/wait", "tool wait_for_answer", "POST /mcp"]
+
+[live]
+name = "人边说，它边听"
+state = "live"
+entries = ["POST /agent/wait"]
+
+[read]
+name = "取信：人的答复，会话的信"
+state = "live"
+entries = ["command read", "POST /agent/read", "POST /agent/got", "tool wait_for_answer", "tool list_sent", "POST /mcp"]
+
+[snapshot]
+name = "截图：说到的那一块当时的样子"
+state = "live"
+entries = ["GET /agent/file/*/*"]
+
+# ---------- between sessions ----------
+[mesh-find]
+name = "起名，看谁在"
+state = "live"
+entries = ["command name", "command sessions", "POST /agent/name", "POST /agent/sessions"]
+
+[mesh-send]
+name = "写信、回信，看走到哪一步"
+state = "live"
+entries = ["command tell", "command reply", "command sent", "POST /agent/tell", "POST /agent/sent"]
+
+# ---------- reaching the person ----------
+[notify]
+name = "通知"
+state = "live"
+entries = ["POST /api/device", "timer minute", "button notify"]
+
+[login]
+name = "登录，并连上自己的 Agent"
+state = "live"
+entries = ["GET /sign-in", "POST /enter", "GET /leave", "GET /signed-in", "command invite", "GET /connect", "POST /connect", "GET /connections", "POST /connections", "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-authorization-server", "POST /register", "POST /token", "GET /mcp", "button take", "site skill", "site mcp"]
+
+[signup]
+name = "第一次来就有自己的账号"
+state = "live"
+entries = ["GET /leave", "GET /signed-in"]
+
+# ---------- what keeps it running: no ability, but nobody may take it for something forgotten ----------
+[engineering.start]
+name = "装起来、启动、旧页面换新"
+entries = ["command setup", "command serve", "GET /health", "GET /sw.js", "GET /backend.js", "GET /scenes.js", "GET /manifest.webmanifest", "GET /icon.png", "GET /alive", "GET /api/key", "command front", "command site"]
+
+[engineering.behind]
+name = "停下后在后台处理，断了接着走"
+entries = ["timer work", "timer quiet"]
+
+[engineering.rescue]
+name = "没转成文字：重试或丢掉"
+entries = ["POST /api/retry/*", "POST /api/drop/*", "POST /api/discard/*", "button retry", "button retryDraft", "button drop", "button discard"]
+
+[engineering.together]
+name = "一分钟内的事合成一次寄出"
+entries = ["timer leave"]
+
+[engineering.night]
+name = "夜里清理和备份"
+entries = ["timer tidy", "timer backup"]
+
+[engineering.window]
+name = "窗口宽窄变了、少用动画、长按标题看断网时的样子"
+entries = ["on wide change", "on motionPreference change", "on app pointerdown", "on app pointerup", "on app contextmenu"]

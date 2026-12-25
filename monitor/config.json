@@ -1,0 +1,16 @@
+{
+  "timeout_s": 10,
+  "retry_after_s": 8,
+  "fail_runs": 2,
+  "remind_hours": 6,
+  "unread_min": 30,
+  "held_min": 3,
+  "recording_quiet_min": 5,
+  "reading_min": 10,
+  "failed_min": 10,
+  "disk_min_gib": 10,
+  "copies": 48,
+  "copy_age_min": 130,
+  "monitor_quiet_min": 20,
+  "weekly_hour": 9
+}

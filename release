@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""The only way to go live.
+  ./release check               every check on the commit that stands here. What passed is not checked again
+  ./release BRANCH "what"       the checks, the merge into main, the restart, a look at the live service, the push. BRANCH contains main
+  ./release post                what the test after going live has not looked at yet
+  ./release post done REPORT    it has looked, and this is its report
+  ./release post off 8h         no test after going live for so long. It comes back by itself, and then looks at everything since"""
+import http.client, json, os, re, subprocess, sys, time
+from pathlib import Path
+HERE = Path(__file__).resolve().parent; KEPT = Path(os.environ.get("MUSAGETES_RELEASE") or Path.home() / ".local/state/musagetes-release"); SEEN, POST = KEPT / "checked", KEPT / "post.json"
+MARK = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+def stop(why): sys.exit("上线：" + why)
+def git(at, *a, ok=True): r = subprocess.run(["git", *a], cwd=at, capture_output=True, text=True); ok and r.returncode and stop(f"git {a[0]} 没成：{(r.stderr or r.stdout).strip()}"); return r.stdout.strip() if ok else not r.returncode
+def tree(at, rev="HEAD"): return git(at, "rev-parse", rev + "^{tree}")
+def words(f): return f in ("README.md", "AGENTS.md", "PRODUCT.md", "DESIGN.md") or f.startswith("docs/")
+def passed(at, rev="HEAD"):
+    """These very files passed, or files that differ from them only in what no program reads."""
+    t = tree(at, rev); known = SEEN.read_text().split()[-30:] if SEEN.exists() else []
+    return t in known or any(git(at, "cat-file", "-e", k, ok=False) and all(map(words, git(at, "diff", "--name-only", k, t).splitlines())) for k in reversed(known))
+def tidy(at): return [l for l in git(at, "status", "--porcelain").splitlines() if l != "?? .venv"]
+def check(at):
+    if tidy(at): stop("还有没提交的改动，查了也不算数。")
+    if passed(at): print("上线：这一版查过了。"); return
+    t = tree(at); py = str(at / ".venv/bin/python")
+    for what in (["python3", "capabilities.py", "--release"], ["python3", "capabilities.py", "history", "main"], [py, "compare.py", "rules", "main"], ["./check.sh"], [py, "compare.py", "pages", "main"]):
+        print("——", " ".join(what[-3:]), flush=True)
+        if subprocess.run(what, cwd=at).returncode: stop("没查过，不能上线：" + " ".join(what))
+    if tidy(at) or tree(at) != t: stop("查的时候文件变了，不算数。")
+    KEPT.mkdir(parents=True, exist_ok=True)
+    with SEEN.open("a") as f: f.write(t + "\n")
+    print("上线：全部通过。")
+def folders(): return {b: Path(w) for w, b in re.findall(r"^worktree (.+)\n(?:.+\n)*?branch refs/heads/(.+)$", git(HERE, "worktree", "list", "--porcelain"), re.M)}
+def counts():
+    q = "select (select count(*) from recording where status in ('recording', 'stopped')) + (select count(*) from todo where leaves_at is not null) + (select count(*) from session where batch_at > now()), (select count(*) from todo), (select count(*) from item), (select count(*) from message), (select count(*) from recording)"
+    r = subprocess.run(["/opt/homebrew/opt/postgresql@17/bin/psql", "-h", Path.home() / ".local/state/musagetes/pg", "-d", "musagetes", "-qAtX", "-F", " ", "-c", q], env={**os.environ, "PGOPTIONS": "-c default_transaction_read_only=on -c search_path=musagetes"}, capture_output=True, text=True)
+    if r.returncode: stop("数据库读不到：" + r.stderr.strip())
+    return [int(x) for x in r.stdout.split()]
+def ask(path):
+    try: c = http.client.HTTPConnection("127.0.0.1", 58470, timeout=5); c.request("GET", path); return c.getresponse().status
+    except OSError: return 0
+def service():
+    """As launchd names it: `service` in the configuration, or the usual name."""
+    import config; return f"gui/{os.getuid()}/{config.service()}"
+def known(): return not subprocess.run(["launchctl", "print", service()], capture_output=True).returncode
+def begin(): subprocess.run(["launchctl", "kickstart", "-k", service()], check=True, capture_output=True); time.sleep(1); return next((True for _ in range(60) if ask("/health") == 200 or time.sleep(.5)), False)
+def packages(m, at):
+    """What the service is built on, as `at` names it, into the environment that the live service runs in."""
+    return not subprocess.run(["/opt/homebrew/bin/uv", "pip", "install", "-q", "--python", m / ".venv/bin/python", "-r", at / "requirements.lock"]).returncode
+def codex(m):
+    """Codex keeps a copy of the plugin."""
+    try: return not subprocess.run(["codex", "plugin", "add", "musagetes@musagetes"], cwd=m, capture_output=True, stdin=subprocess.DEVNULL, timeout=90).returncode
+    except (OSError, subprocess.TimeoutExpired): return False
+def go(branch, what):
+    at = folders(); m, w = at.get("main"), at.get(branch)
+    if not m or not w: stop(f"没有签出 {branch if m else 'main'} 的文件夹。")
+    if tidy(m): stop("main 的文件夹里有没提交的改动。")
+    if not known(): stop(f"launchd 没有 {service()} 这个服务。它叫别的名字的话，写进配置文件的 service。")
+    git(m, "fetch", "-q", "origin")
+    if not git(m, "merge-base", "--is-ancestor", "origin/main", "main", ok=False): stop("GitHub 上的 main 有这里没有的提交，先并进来。")
+    if not git(m, "merge-base", "--is-ancestor", "main", branch, ok=False): stop(f"{branch} 里没有最新的 main，先并进来再查：查过的必须就是上线的。")
+    old = git(m, "rev-parse", "main"); check(w); steps = [f for f in git(m, "diff", "--name-only", "--diff-filter=A", "main", branch, "--", "backend/migrations").splitlines()]
+    for n in range(120):                                                        # not while the person talks, or while something of theirs waits for its minute
+        if not (was := counts())[0]: break
+        if not n: print("上线：机主正在用，等他停下来。", flush=True)
+        time.sleep(5)
+    else: stop("等了十分钟，机主一直在用。过一会儿再来，不用重查。")
+    if steps and subprocess.run(["/opt/homebrew/bin/python3", "-B", m / "monitor/backup.py"]).returncode: stop("数据库要升级，但备份没成。")
+    if (built := bool(git(m, "diff", "--name-only", "main", branch, "--", "requirements.lock"))) and not packages(m, w): packages(m, m); stop("新的依赖没装上，什么都没动。")
+    if git(m, "rev-parse", "main") != old or tidy(m): built and packages(m, m); stop("main 在这期间变了，什么都没动。再来一次。")
+    log = Path.home() / ".local/state/musagetes/serve.log"; size = log.stat().st_size
+    if not git(m, "merge", "--no-ff", "-m", f"Merge {branch}: {what}", "-m", MARK, branch, ok=False): git(m, "merge", "--abort", ok=False); built and packages(m, m); stop("合并没成，已撤掉，服务没有动。")
+    mine = git(m, "rev-parse", "main")
+    if steps and subprocess.run([m / "musagetes", "setup"]).returncode: stop("数据库升级没成。代码已并进 main，服务还是旧的在跑：先看上面的错误，别重启。")
+    fine = begin(); now = counts() if fine else []; time.sleep(5); said = log.read_bytes()[size:].decode(errors="replace"); wrong = [l for l in said.splitlines() if " HEAD " not in l and re.search(r"Traceback|Error\b| 5\d\d$", l)]
+    no = [x for x, bad in (("服务没有起来", not fine), ("没登记的地址有人应", fine and ask("/api/nothing-here") != 404), (f"数据变少了：{was[1:]} → {now[1:]}", fine and any(b < a for a, b in zip(was[1:], now[1:]))), ("日志里有错：" + " / ".join(wrong[:3]), wrong)) if bad]
+    if no and git(m, "rev-parse", "main") != mine: stop("；".join(no) + "。main 上已有别人的新提交，所以没有自动退回，也没有推送。")
+    if no and not steps: git(m, "reset", "-q", "--keep", old); built and packages(m, m); begin(); stop("；".join(no) + "。已退回上一版，没有推送。")
+    if no: stop("；".join(no) + "。数据库已升级，没有自动退回，也没有推送。")
+    git(m, "push", "-q", "origin", "main"); print(f"上线：好了，{git(m, 'rev-parse', '--short', 'main')}。{was[1:]} → {now[1:]}"); "looked" in kept() or keep(looked=old)
+    if git(m, "diff", "--name-only", old, "main", "--", "plugin") and not codex(m): print("上线：Codex 那份插件没更新，手动跑 codex plugin add musagetes@musagetes。")
+    after(m)
+def kept(): return json.loads(POST.read_text()) if POST.exists() else {}
+def keep(**x): KEPT.mkdir(parents=True, exist_ok=True); POST.write_text(json.dumps({**kept(), **x}))
+def after(m):
+    k = kept(); since = k.get("looked"); new = git(m, "log", "--first-parent", "--format=%h %s", f"{since}..main" if since else "-1", "main").splitlines()
+    if not new: print("上线后测试：没有还没看过的版本。"); return
+    if k.get("off", 0) > time.time(): print(f"上线后测试：关着，{time.strftime('%m-%d %H:%M', time.localtime(k['off']))} 自己恢复。攒着 {len(new)} 个版本。"); return
+    ids = sorted({i for l in git(m, "log", "--format=%B", f"{since}..main" if since else "main~1..main").splitlines() if l.startswith("Capability:") for i in re.split(r",\s*", l[11:].strip()) if i and i != "none"})
+    print("上线后测试：还没看过\n  " + "\n  ".join(new) + f"\n动过的能力：{'、'.join(ids) or '没有'}\n现在做：起一份试用的（.venv/bin/python trial.py），按 massive-bug-miner 派两名互不通气的操作员各 5 分钟和一名调查员，再 ./release post done 报告。不碰正在用的服务，不自动开 issue。")
+def post(a):
+    m = folders()["main"]
+    if a[:1] == ["off"]:
+        if len(a) != 2 or not (t := re.fullmatch(r"(\d+)([hd])", a[1])) or not 0 < (s := int(t[1]) * (3600 if t[2] == "h" else 86400)) <= 7 * 86400: stop("写关多久，最长 7 天，例如 off 8h。")
+        keep(off=time.time() + s)
+    elif a[:1] == ["done"]:
+        if len(a) != 2 or not Path(a[1]).is_file(): stop("写报告在哪里。")
+        keep(looked=git(m, "rev-parse", "main"), report=str(Path(a[1]).resolve()), off=0)
+    elif a: sys.exit(__doc__)
+    after(m)
+def main(a):
+    if a == ["check"]: check(HERE)
+    elif a[:1] == ["post"]: post(a[1:])
+    elif a[:1] == ["push"]:                                                     # asked by the hook: git tells it what is to go where
+        for l in sys.stdin.read().splitlines():
+            mine, sha, theirs, _ = l.split()
+            if theirs == "refs/heads/main" and not passed(HERE, sha): stop("main 上这一版没查过，不推。用 ./release 上线。")
+    elif len(a) == 2 and not a[0].startswith("-"): go(*a)
+    else: sys.exit(__doc__)
+if __name__ == "__main__": main(sys.argv[1:])

@@ -1,0 +1,39 @@
+# Musagetes with a Postgres of its own. The two passwords stand in .env: docs/self-hosting.md
+x-program: &program
+  image: musagetes
+  init: true
+  environment:
+    MUSAGETES_DATABASE: host=postgres dbname=musagetes user=musagetes_app password=${MUSAGETES_PASSWORD:?is missing in .env, see docs/self-hosting.md}
+    MUSAGETES_ADMIN: postgres                    # makes the tables and the backup; everything else goes through musagetes_app
+    MUSAGETES_ADMIN_PASSWORD: ${POSTGRES_PASSWORD:?is missing in .env, see docs/self-hosting.md}
+    SPEECH_APP_ID: ${SPEECH_APP_ID:-}
+    SPEECH_ACCESS_KEY: ${SPEECH_ACCESS_KEY:-}
+    SPEECH_KEY: ${SPEECH_KEY:-}
+    SIGN_IN_SECRET: ${SIGN_IN_SECRET:-}
+    TZ: ${TZ:-UTC}
+  volumes:
+    - state:/state
+    - backup:/backup
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?is missing in .env, see docs/self-hosting.md}
+    volumes:
+      - database:/var/lib/postgresql/data
+    healthcheck: { test: [CMD, pg_isready, -q, -h, 127.0.0.1, -U, postgres], interval: 5s, retries: 20 }      # over the network: at the first start a server without one fills the folder
+  setup:                                         # ends by itself, before the service starts, also after every update
+    <<: *program
+    build: .                                     # once, for both
+    command: setup
+    depends_on: { postgres: { condition: service_healthy } }
+  musagetes:
+    <<: *program
+    hostname: musagetes
+    restart: unless-stopped
+    ports: ["127.0.0.1:58470:58470"]             # this computer only: HTTPS goes in front
+    depends_on: { setup: { condition: service_completed_successfully } }
+
+volumes: { database: , state: , backup: }

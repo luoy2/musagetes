@@ -1,0 +1,16 @@
+{
+  "backup": { "to": "/Volumes/<another disk>/musagetes" },
+  "speech": {
+    "vendor": "doubao",
+    "ssh": "",
+    "app_id_command": "op read 'op://<vault>/<item>/app_id'",
+    "access_key_command": "op read 'op://<vault>/<item>/access_key'",
+    "stream": "volc.seedasr.sauc.duration",
+    "key_command": "op read 'op://<vault>/<item>/key of openai or grok, when one of them is the vendor'"
+  },
+  "vision": {
+    "url": "https://api.openai.com/v1/responses",
+    "model": "gpt-6.3-astra",
+    "key_command": "op read 'op://<vault>/<item>/openai_key'"
+  }
+}

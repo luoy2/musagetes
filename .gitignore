@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+.DS_Store
+# Reports and prototypes sent to the phone. They can show private work from other projects.
+pages/
+.impeccable/config.local.json
+backend/proof/node_modules/
+backend/proof/output.txt
+# Passwords and settings of one computer that runs it with Docker
+/.env
+/config.json
+/compose.override.yaml

@@ -1,0 +1,5 @@
+{
+ "name": "musagetes-connect",
+ "version": "0.1.0",
+ "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal"
+}

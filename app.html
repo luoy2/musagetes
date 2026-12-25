@@ -1,0 +1,2163 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Musagetes</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Musagetes"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#141414;--sub:#606060;--mut:#767676;--line:#e8e8e8;--soft:#f1f1f1;--sidebar:#f5f5f5;--hover:#0000000a;--selected:#00000011;--rec:#da2929;--said:#fdebe8;--wall:#eee;--g:21px;--l:env(safe-area-inset-left,0px);--r:env(safe-area-inset-right,0px);accent-color:var(--fg)}
+@media(prefers-color-scheme:dark){:root{--bg:#101010;--fg:#f7f7f7;--sub:#ababab;--mut:#969696;--line:#303030;--soft:#262626;--sidebar:#191919;--hover:#ffffff0e;--selected:#ffffff19;--rec:#ff5454;--said:#3a2220;--wall:#1b1b1b}}
+::selection{background:var(--fg);color:var(--bg)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html{overflow:clip}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.48 -apple-system,"PingFang SC",system-ui,sans-serif;overflow:hidden;overscroll-behavior:none}
+#app{height:100dvh;margin:auto;display:flex;flex-direction:column;padding:env(safe-area-inset-top) var(--r) 0 var(--l);position:relative}
+#library,#workspace{display:flex;position:relative;flex:1;min-width:0;min-height:0;flex-direction:column}
+#workspace{overflow:auto;overscroll-behavior:contain}
+#library{--inset:calc(var(--g) - 11px)}
+@media not ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))){
+ #app{max-width:960px}
+ #app:not([data-page=home]) #library{display:none}
+ #app[data-page=home] #workspace{flex:0 1 auto}
+ #app[data-page=home] #workspace:has(.idle,.begin){flex:1}
+ body:has(#app:not([data-arriving]) .idle){background:var(--wall)}
+}
+main{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:0 var(--g) 16px;scrollbar-width:none;overflow-anchor:none}
+main:last-child{padding-bottom:max(16px,env(safe-area-inset-bottom))}
+button,input,textarea{font:inherit;color:inherit;background:none;border:0;margin:0;padding:0;min-height:44px}
+button{display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;touch-action:manipulation;min-width:44px;font-weight:500;user-select:none}
+button:active{opacity:.68}
+button:focus-visible{outline:2px solid var(--fg);outline-offset:-2px}
+.primary:focus-visible{outline-color:var(--bg);outline-offset:-4px;box-shadow:0 0 0 2px var(--fg)}
+button:disabled{opacity:.45}
+svg{width:21px;height:21px;flex:none;vertical-align:middle}
+h1,h2,p,h3{margin:0}h1,h2{text-wrap:pretty}h1{font-size:28px;line-height:1.32;letter-spacing:-.7px}h2{font-size:20px;line-height:1.4}
+small,.sub{font-size:14px;color:var(--sub);font-weight:400}
+.link{color:var(--fg);font-weight:600}
+header,.find,footer,.group,.row,.answer,.meter{display:flex;align-items:center}
+header,.find,footer{padding:0 var(--g);flex:none;gap:10px}
+header{height:54px;justify-content:space-between;font-size:16px;font-weight:600}
+header:not(.home,.recording){display:grid;grid-template-columns:minmax(44px,1fr) minmax(0,3fr) minmax(44px,1fr)}
+header>:last-child{justify-self:end}
+header .link{font-size:15px;white-space:nowrap}
+button,header,main,.split>*,.options,h1,h2{min-width:0;overflow-wrap:anywhere}
+button{min-width:44px}
+header>span{min-width:0}
+button:disabled{cursor:default}
+[hidden]{display:none!important}
+header span{font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center}
+.circle{border-radius:50%;background:var(--soft);width:44px;height:44px}
+.home{height:59px;padding-top:3px}
+#title{font:700 25px/1.15 -apple-system,system-ui,sans-serif;letter-spacing:-1px;-webkit-touch-callout:none}
+.notify{margin-right:-10px;border-radius:50%;color:var(--sub)}
+.find,.tag{--line:color-mix(in srgb,var(--fg) 14%,transparent)}
+.find{gap:6px;padding:0 var(--g) 9px}
+.find label{flex:1;min-width:0;display:flex;align-items:center;gap:7px;padding-left:12px;border-radius:12px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--sub)}
+.find label:focus-within{box-shadow:inset 0 0 0 1.5px var(--mut)}
+.find svg{width:18px;height:18px}
+.find label input{padding:0;background:none;border-radius:0;flex:1;min-width:0;width:0;appearance:none;outline:0;color:var(--fg);font-size:16px}
+.find input::-webkit-search-cancel-button{display:none}
+.find input::placeholder{color:var(--sub);opacity:1}
+.find [data-act=clear]{margin-left:-7px}
+.find input:placeholder-shown+[data-act=clear]{display:none}
+.find .tagged{flex:none;padding:0 13px;border-radius:12px;box-shadow:inset 0 0 0 1px var(--line);color:var(--sub);font-size:15px;font-weight:400}
+.find .tagged.active{background:var(--fg);color:var(--bg);box-shadow:none;font-weight:600}
+.tag{flex:none;padding:0 6px;border-radius:6px;box-shadow:inset 0 0 0 1px var(--line);font-size:12px;line-height:20px;color:var(--sub);font-weight:400}
+.queue .row[aria-current]{background:var(--selected);color:var(--fg)}
+.marks{flex:none;display:grid;justify-items:end;gap:3px;line-height:18px}
+.libraryList{padding:8px var(--inset) max(12px,env(safe-area-inset-bottom));min-height:0;overflow:auto;overscroll-behavior:contain;overflow-anchor:none;scrollbar-width:thin}
+.group{gap:8px;margin:7px 0 0;padding:0 11px;min-height:30px;font-size:14px;color:var(--sub);font-weight:400}
+.group svg,.answered svg{width:18px;height:18px}
+.group>span:first-of-type{flex:0 1 auto}
+.group .tag{margin-left:auto}
+.group>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.itemTitle{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;text-wrap:pretty}
+.row{width:100%;text-align:left;justify-content:start;gap:8px;min-height:44px;font-size:16px;padding-block:4px}
+.answer+.answer,main .row+.row{box-shadow:0 -1px var(--line)}
+.row>span:first-of-type{flex:1;min-width:0;overflow-wrap:anywhere}
+.row>svg:last-child{color:var(--mut);width:17px}
+.row small{flex:none;white-space:nowrap;font-size:13px}
+.queue .row{padding-inline:11px;border-radius:11px;font-weight:400}
+.queue section:not(.done) .row{padding-left:37px}
+.queue>.row,.queue section:not(.done,.working) .row{font-weight:600}
+.working .group .tidy{width:18px;height:18px;scale:.8}
+.answered,.dot{display:flex}
+.dot{padding:0 4px}
+.dot svg{width:10px;height:10px}
+.notice{padding:12px 11px;color:var(--sub);font-size:14px}
+footer{justify-content:center;padding-block:10px max(12px,env(safe-area-inset-bottom));box-shadow:0 -1px var(--line)}
+.primary,.secondary{min-height:46px;border-radius:23px;font-size:16px;font-weight:600;padding:7px 20px;max-width:100%}
+.primary,.primary:active{background:var(--fg);color:var(--bg)}
+.secondary{background:var(--soft)}
+footer .circle{flex:none}
+footer:has(.record){display:grid;grid-template-columns:50px minmax(0,1fr) 50px;gap:10px}
+footer:has(.record) :is(.primary,.secondary){grid-column:2;justify-self:center}
+footer>.waiting{grid-column:2;justify-self:center}
+footer>.record{grid-column:3;justify-self:end}
+.carried{max-width:640px;margin:auto;font-weight:500;line-height:1.45;overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+#subject{grid-column:1/-1;justify-self:center;min-width:0;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;font-weight:500;line-height:1.45}
+footer:has(.secondary+.primary+.record){display:flex;flex-wrap:wrap}
+.capture{grid-column:1/3}
+.record{height:50px;width:50px;flex:none;border-radius:50%;background:var(--soft);color:var(--rec)}
+.record svg{width:34px;height:34px}
+.record.stop svg{width:30px;height:30px}
+.capture{flex:1;min-width:0;display:flex;align-items:center;justify-content:flex-end;gap:16px;padding-right:3px}
+.capture .circle{margin-right:auto}
+footer .link{padding:0 8px}
+footer .skip{margin-right:auto;color:var(--sub);padding:0 8px}
+.skip.chosen{color:var(--fg);background:var(--soft);border-radius:12px}
+.progress{display:flex;gap:4px;margin:9px 0 20px}
+.progress :is(i,button){height:4px;min-height:0;min-width:0;flex:1;background:var(--line);border-radius:4px}
+.progress .lit{position:relative;z-index:1;background:var(--fg);opacity:.36}
+.progress .lit::after{content:"";position:absolute;inset:calc(-1*var(--up,9px)) -2px calc(var(--up,9px) - 40px)}
+.progress .lit:enabled:hover{background:var(--fg);opacity:.7}
+.progress .lit:focus-visible{outline-offset:3px;opacity:1}
+.progress .current{background:var(--fg)}
+.why{color:var(--sub);margin:8px 0 0;line-height:1.58}
+.options{margin-top:12px}
+.option{width:100%;display:flex;gap:13px;text-align:left;justify-content:start;font-size:18px;min-height:54px;padding:9px 0;overflow-wrap:anywhere}
+.option+.option{box-shadow:0 -1px var(--line)}
+.option svg{width:25px;height:25px;color:var(--mut)}
+.option.selected svg{color:var(--fg)}
+.selected{color:var(--fg);font-weight:600}
+.option.chosen{width:calc(100% + 20px);margin-inline:-10px;padding-inline:10px;background:var(--soft);border-radius:14px;box-shadow:none}
+.option.chosen+.option{box-shadow:none}
+.option small{display:block;margin-top:3px}
+.option b{font-size:13px;color:var(--sub);margin-left:4px;font-weight:600;white-space:nowrap}
+.option.context,.option.other{min-height:48px;font-size:16px;color:var(--sub);font-weight:400}
+.option.context svg,.option.other svg{width:21px;height:21px;margin-inline:2px}
+.option.selected,.option.chosen{color:var(--fg);font-weight:600}
+.option span{min-width:0}
+.split.asked{padding:12px 0}
+.asked+.asked{border-top:1px solid var(--line)}
+.askedTitle{display:flex;align-items:flex-start;gap:5px}
+.askedTitle h2{flex:1;padding-top:8px}
+footer:has([data-act=overwrite]){flex-wrap:wrap}
+[role=alert]#subject{text-align:center;text-wrap:balance}
+/* Out of sight a report stays laid out: Chrome lets one that was taken away and put back jump to its top later, when something in it moves.
+   It lies beside the window, for there the browser lets it rest. */
+.paper[hidden]{display:block!important;visibility:hidden;pointer-events:none;position:absolute;top:0;left:-300vw;height:100%;min-height:0}
+.over{position:absolute;overflow:hidden;contain:strict}
+.over,.over *{pointer-events:none}
+.over>:first-child{position:absolute;inset:0;will-change:transform}
+.over i{position:absolute;border-radius:3px}
+/* The frame looks around until they speak; then it is full. What was said about stays circled, with a pin at its corner. Nothing covers the block itself. */
+.over .aim{outline:2px solid rgba(232,72,45,.4);outline-offset:4px;transition:outline-color .12s;animation:appear .12s}
+.over .aim.held{outline-color:#e5482d}
+.over .about{outline:1.5px solid rgba(232,72,45,.75);outline-offset:4px;animation:appear .16s}
+.over .about.line,.over .aim.line{outline-offset:-1px}
+@keyframes appear{from{opacity:0}}
+.over .now{outline:3px solid rgba(232,72,45,.8);animation:shown 1.5s ease-out forwards}
+@keyframes shown{45%{outline-color:rgba(232,72,45,.8)}to{outline-color:transparent}}
+.over .tap{width:52px;height:52px;margin:-26px;border-radius:50%;border:3px solid #e5482d;background:#e5482d33;animation:tap 1.3s ease-out forwards}
+@keyframes tap{from{transform:scale(.5);opacity:1}to{transform:scale(1.25);opacity:0}}
+.over .pin,.over .pin:hover:enabled{background:#d63c22}
+.over .pin{position:absolute;display:flex;align-items:center;gap:0;min-height:0;height:26px;min-width:26px;padding:0;border-radius:13px;color:#fff;font-size:13px;font-weight:600;line-height:26px;pointer-events:auto;cursor:default;animation:appear .16s}
+.over .pin::after{content:'';position:absolute;inset:-9px}
+.pin b{position:relative;flex:none;width:26px;height:26px}
+.pin :is(.tidy,svg){position:absolute;transition:opacity .18s,transform .18s}
+.pin .tidy{inset:1px;transform:scale(.72)}
+.pin svg{inset:6px;width:14px;height:14px}
+.pin.busy svg,.pin:not(.busy) .tidy{opacity:0;transform:scale(.4)}
+.pin:not(.busy) :is(.tidy i,.shine,.shine::before){animation-play-state:paused}
+.pin .verb{max-width:0;opacity:0;white-space:nowrap;transition:max-width .2s ease-out,opacity .14s,margin .2s ease-out}
+.pin .verb>span{opacity:.78}
+.pin.speaks .verb{max-width:110px;margin-right:11px;opacity:1}
+.over .note{position:absolute;max-width:min(340px,calc(100% - 16px));padding:9px 13px 10px;border-radius:10px;background:#fbdcd6;color:#141414;font-size:15px;font-weight:500;line-height:1.45;overflow-wrap:anywhere;animation:appear .12s ease-out}
+.over .note p{margin:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:6;overflow:hidden}
+.over .note p+p{margin-top:6px}
+.paper{display:block;flex:1 1 0%;min-height:min(30dvh,200px);width:100%;border:0;background:var(--bg)}
+.copyText{max-height:35dvh;overflow:auto;border-radius:12px;padding:9px var(--g);white-space:pre-wrap;user-select:all;overflow-wrap:anywhere}
+input,textarea{width:100%;border-radius:12px;background:var(--soft);padding:10px 12px;resize:none;display:block;outline-color:var(--fg)}
+textarea::placeholder{color:var(--sub);opacity:1}
+textarea{min-width:0;overflow:auto;max-height:35dvh;overflow-wrap:anywhere;line-height:24px;field-sizing:content}
+.editor{display:flex;align-items:flex-end;gap:5px;min-width:0}
+.answer>.editor,.said{flex:1;min-width:0}
+/* The button beside the field always has its place: the red one never moves away from the finger, and this one never comes up under it. */
+.editor:is(.spoken,:has(.record.stop),:has(textarea:placeholder-shown)) .link{visibility:hidden}
+.editor .box{display:flex;flex:1;align-items:flex-end;gap:0;min-width:0;border-radius:13px;background:var(--soft);position:relative}
+.editor textarea{background:none;flex:1;padding-right:4px;outline:none}
+.editor .box:focus-within{box-shadow:inset 0 0 0 1px var(--sub)}
+.editor .record{height:44px;width:44px;background:none}
+.editor .record svg{width:24px;height:24px}
+.editor .record.stop svg{width:22px;height:22px}
+.editor .cancel{color:var(--sub)}
+.editor .cancel svg{width:17px;height:17px}
+/* While they talk the button stays where it was tapped, however many words come: the words grow downwards, and the wave stands under them. */
+.editor .box:has(.stop){display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start}
+.editor .box:has(.stop) textarea{grid-area:1/1}
+.editor .box:has(.stop) :is(.cancel,.record){grid-area:1/2;margin-top:var(--at)}
+.editor .box:has(.stop) .record{grid-column:3}
+.editor .sound{grid-area:2/1/3/-1;width:calc(100% - 28px);height:30px;margin:4px 14px 11px;color:var(--fg)}
+.editor:is(.other,.add){margin-bottom:45px}
+.editor:is(.other,.add):has(.stop){margin-bottom:0}
+.options .editor{margin-top:5px;scroll-margin-bottom:12px}
+.answer{min-height:50px;gap:5px;padding:3px 0;align-items:flex-start}
+.approval{display:flex;align-items:center;min-height:44px;color:var(--fg);flex:none}
+.text{width:100%;justify-content:flex-start;text-align:left;font-size:17px;line-height:1.55;overflow-wrap:anywhere;font-weight:400;padding:9px 0;white-space:pre-wrap}
+.trash{color:var(--mut);margin-right:-10px}
+.trash svg{width:20px;height:20px}
+.add{margin-top:8px}
+.mute .meter{display:none}
+.deaf{color:var(--rec);font-size:15px;font-weight:500}
+.meter{gap:3px;height:36px;color:var(--fg)}
+.meter i{width:3px;height:30px;transform:scaleY(.14);transition:transform .1s linear;border-radius:3px;background:currentColor}
+time{font-variant-numeric:tabular-nums}
+.error{color:var(--fg);font-weight:500;font-size:15px;text-align:center;padding:5px}
+.queue{display:flow-root}
+.slow{position:absolute;z-index:2;top:8px;left:50%;transform:translateX(-50%);border-radius:18px;background:var(--soft);padding:7px 14px;color:var(--fg);font-weight:500}
+.bare{display:grid;place-content:center;text-align:center;color:var(--sub);gap:6px}
+.alert{display:flex;gap:10px;color:var(--fg);align-items:center;justify-content:center;padding:0 var(--g);font-size:15px;overflow-wrap:anywhere}
+.alert button{flex:none}
+.waiting{display:inline-flex;align-items:center;gap:8px;line-height:24px;font-weight:500;color:var(--fg)}
+.statusMark{display:inline-flex;align-items:center;font-size:13px;color:var(--sub);flex:none}
+.tidy{position:relative;width:24px;height:24px;display:inline-block;flex:none}
+.tidy i{position:absolute;left:9px;top:9px;height:6px;width:6px;background:currentColor;border-radius:4px;animation:gather 2.05s cubic-bezier(.48,0,.22,1) infinite}
+.tidy i:nth-child(1){--x:-7px;--y:-3px;--dy:-6px;--dx:0px;--w:3.1;--tilt:-55deg}
+.tidy i:nth-child(2){--x:6px;--y:-6px;--dy:0px;--dx:0px;--w:3.1;--tilt:42deg;animation-delay:-.085s}
+.tidy i:nth-child(3){--x:1px;--y:6px;--dy:6px;--dx:-3px;--w:2.1;--tilt:16deg;animation-delay:-.17s}
+@keyframes gather{
+ 0%,100%{transform:translate(var(--x),var(--y)) rotate(0) scale(1)}
+ 32%{transform:translateY(var(--dy)) rotate(var(--tilt)) scale(1.12,.85)}
+ 53%,68%{transform:translate(var(--dx),var(--dy)) rotate(0) scale(var(--w),.51)}
+ 85%{transform:translateY(var(--dy)) rotate(0) scale(.83)}
+}
+.verb{position:relative;display:inline-block;overflow:hidden;letter-spacing:-.18px}
+.verb>span{opacity:.58}
+.shine{position:absolute;inset:0;overflow:hidden;font-style:normal;mask-image:linear-gradient(105deg,transparent 14%,black 48%,transparent 85%);animation:sweep 2.05s linear infinite}
+.shine::before{display:block;content:attr(data-word);animation:sweep 2.05s linear infinite reverse}
+@keyframes sweep{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+.still{display:none}
+.place{min-height:44px;margin:7px 0 0;padding:7px 11px;border-radius:9px;background:var(--said);color:var(--sub);font-size:14px;line-height:1.45;font-weight:400;text-align:left;justify-content:flex-start;max-width:100%}
+.place.moving{box-shadow:0 0 0 2px var(--fg)}
+.place:has(.shot){display:block;width:100%;padding:0;background:none;container-type:inline-size}
+.place .shot{--k:max(.62,min(1,tan(atan2(100cqw,var(--w)))));display:block;width:min(100%,var(--w)*var(--k));height:calc(var(--h)*var(--k));max-height:min(46dvh,340px);border-radius:9px;box-shadow:inset 0 0 0 1px var(--line);overflow:auto hidden;scrollbar-width:none}
+.place .whole{--k:min(1,tan(atan2(100cqw,var(--w))),tan(atan2(min(46dvh,340px),var(--h))))}
+.place .shot>span{padding:7px 11px}
+.shot img{display:block;width:var(--w);height:var(--h);max-width:none;transform:scale(var(--k));transform-origin:0 0;position:relative;z-index:-1}
+.answer.shown{container-type:inline-size}
+@container (min-width:580px){.shown>.said{display:grid;padding-bottom:9px;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:0 22px;align-items:start}.shown>.said>:not(.place){grid-column:2}}
+.place span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}
+.returned{display:block;color:var(--sub);font-size:14px}
+#app[data-pending] button:active{opacity:.8}
+#app[data-pending] .primary{opacity:.72}
+
+#app[aria-busy=true] :is(main,.libraryList){overflow:hidden}
+#app[aria-busy=true] button:active,#app[aria-disabled=true] button:active{opacity:1}
+.srOnly{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#delivery{display:none;place-items:center;flex:1;touch-action:manipulation}
+#app[data-arriving] #delivery{display:grid}
+#app[data-arriving] #workspace>:is(footer,.idle){display:none}
+.libraryList:has(>.queue:only-child:empty){padding:0}
+.seal{position:relative;width:72px;height:72px;transform:scale(.76);opacity:.18}
+.seal i,.seal b{position:absolute;background:currentColor;border-radius:8px}
+.seal i{width:8px;height:8px;left:32px;top:32px;opacity:0}
+.seal b{height:4px;transform-origin:2px 2px}
+.seal .down{left:15px;top:34px;width:22.385px;rotate:45deg}
+.seal .up{left:28px;top:47px;width:39.355px;rotate:-45deg}
+@media not ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))){
+ #app[data-page=home][data-arriving] #workspace{flex:1}
+ #app[data-arriving] #library{flex:none}
+ #app[data-arriving] :is(.find,.libraryList){display:none}
+ /* Nothing waits: the window stands where it would, and what is done goes on below. It makes room for a search. */
+ #app[data-done]:not([data-arriving]) #library{display:contents}
+ #app[data-done]:not([data-arriving]) #workspace{flex:0 0 clamp(190px,42dvh,360px);order:1}
+ #app[data-done]:not([data-arriving]) .find{order:2;padding-top:12px}
+ #app[data-done]:not([data-arriving]) .libraryList{order:3;flex:1}
+ #app[data-done]:is([data-finding],:has(.find input:focus)) #workspace{display:none}
+ #app[data-done]:is([data-finding],:has(.find input:focus)) .find{padding-top:0}
+}
+/* What was found before the words changed is no hit of the new ones. */
+.queue .done{transition:opacity .15s}
+#app[data-seeking] .queue .done{opacity:.35;transition-delay:.3s}
+#app[data-none] #workspace>footer:has([data-act=resume],[data-act=next]){display:none}
+.zero{text-align:center;margin:15vh 0 10vh}
+/* Nothing to do: the light of a window, where the sun would throw it at this hour. */
+#workspace button.idle{--light:#ffffff;position:absolute;inset:0;display:block;background:var(--wall);overflow:hidden;container-type:size;text-align:left;font-weight:400;border-radius:0;cursor:default}
+.idle:active{opacity:1!important}
+.light{--w:clamp(230px,min(50cqw,58cqh),620px);position:absolute;left:50%;top:43%;width:var(--w);height:clamp(250px,min(60cqw,64cqh),680px);opacity:var(--day);transform:translate(-50%,-50%) var(--sun);animation:daylight 1.7s cubic-bezier(.16,.7,.2,1) backwards;transition:opacity .7s}
+.light.out{opacity:0}
+.light svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:var(--light);filter:blur(calc(var(--w)*.009))}
+.light .l-shade{fill:var(--wall);opacity:.86;filter:blur(calc(var(--w)*.011))}
+.light .l-far{fill:var(--wall);opacity:.5;filter:blur(calc(var(--w)*.024))}
+@keyframes daylight{from{opacity:0;transform:translate(-50%,-50%) var(--from)}}
+/* What moves in the light. --t: how long, --d: a negative delay, --o: the point it turns around, in the drawing's units. */
+.light :is(.sway,.drift,.pass,.turn,.swell,.fade,.twitch,.visit){transform-box:view-box;transform-origin:var(--o,120px 130px);animation:var(--t,9s) ease-in-out var(--d,0s) infinite alternate}
+.light .sway{animation-name:sway}
+.light .drift{animation-name:drift}
+.light .swell{animation-name:swell}
+.light .fade{animation-name:fade}
+.light .pass{animation-name:drift;animation-timing-function:linear;animation-direction:normal}
+.light .turn{animation-name:turn;animation-timing-function:linear;animation-direction:normal}
+.light .twitch{animation-name:twitch;animation-direction:normal}
+.light .visit{animation-name:visit;animation-direction:normal}
+@keyframes sway{from{rotate:calc(var(--a,2deg)*-1)}to{rotate:var(--a,2deg)}}
+@keyframes drift{to{translate:var(--x,0px) var(--y,0px)}}
+@keyframes swell{to{scale:var(--sx,1) var(--sy,1)}}
+@keyframes fade{to{opacity:var(--f,0)}}
+@keyframes turn{to{rotate:360deg}}
+@keyframes twitch{0%,86%,100%{rotate:0deg}90%{rotate:var(--a,8deg)}93%{rotate:calc(var(--a,8deg)*-.4)}96%{rotate:calc(var(--a,8deg)*.6)}}
+@keyframes visit{0%{translate:var(--x,-260px) var(--y,0px)}22%,72%{translate:0px 0px}100%{translate:var(--x2,260px) var(--y2,0px)}}
+.idle p{position:absolute;left:max(var(--g),5.5cqw);bottom:max(34px,9cqh);display:block}
+@media(max-width:599.98px){.idle p{bottom:max(76px,11cqh)} .light{left:calc(50% + (var(--r) - var(--l))/2)}}
+/* The compact phone dashboard gives the finished list the lower part of the screen. Keep the object above its caption there. */
+@media(max-width:599.98px){#app[data-done] #workspace button.idle .light{--w:min(44cqw,48cqh);top:20%;width:var(--w);height:min(48cqw,52cqh)}}
+/* On a phone held wide it is a strip: the words at the left, the light beside them. */
+@media (max-height:500px) and (max-width:899.98px){
+ #app[data-done]:not([data-arriving]) #workspace{flex-basis:112px}
+ #app[data-done] #workspace .idle p{bottom:4px}
+ #app[data-done] #workspace .idle small{margin-bottom:2px}
+ #app[data-done] #workspace button.idle .light{--w:120px;height:104px;left:72%;top:54%}
+}
+/* In one column the light falls on the whole wall, beside the clock too. */
+@media not ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))){#workspace:has(>.idle),#workspace button.idle{overflow:visible}}
+/* Nobody can send them anything yet: what they take to their first agent. */
+.begin{position:absolute;inset:0;display:grid;align-content:center;justify-items:start;gap:26px;padding:var(--g) max(var(--g),5.5cqw);overflow:auto}
+#app:has(.begin) :is(.find,.libraryList){display:none}
+@media not ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))){#app:has(.begin) #library{flex:none}}
+.begin h1{font-size:clamp(28px,4.4vw,44px);line-height:1.2;letter-spacing:-.03em;text-wrap:balance}
+.begin div{display:flex;flex-wrap:wrap;gap:10px}
+.begin p{color:var(--sub);max-width:30em;overflow-wrap:anywhere;user-select:text;-webkit-user-select:text}
+.idle small{display:block;margin-bottom:8px;font-size:15px}
+.tale{display:block;font-size:clamp(25px,min(3.4cqw,6.4cqh),40px);line-height:1.38;font-weight:650;letter-spacing:-.02em}
+.tale span{display:block;animation:rise .5s cubic-bezier(.2,.7,.2,1) backwards;animation-delay:calc(.35s + var(--i)*.13s)}
+@keyframes rise{from{opacity:0;transform:translateY(9px)}}
+.idle.stay :is(.light,.tale span){animation:none}
+@media(prefers-color-scheme:dark){#workspace button.idle{--light:#323232}}
+@media(prefers-reduced-motion:reduce){.idle :is(.light,.light *,.tale span){animation:none}}
+#takeBack{position:absolute;z-index:3;right:calc(var(--g) + var(--r));bottom:calc(84px + env(safe-area-inset-bottom));padding:0 17px 0 13px;border-radius:22px;background:var(--fg);color:var(--bg);font-size:15px;overflow:hidden;box-shadow:0 4px 16px #0003;animation:rise .2s ease-out}
+#takeBack:enabled:hover{background:color-mix(in srgb,var(--fg) 82%,var(--bg))}
+#takeBack i{position:absolute;left:0;right:0;bottom:0;height:3px;background:currentColor;opacity:.45;transform-origin:left;animation:drain 6s linear forwards}
+@keyframes drain{to{transform:scaleX(0)}}
+#app[data-page=home]:has(.idle) #takeBack{bottom:max(12px,env(safe-area-inset-bottom))}
+#app[data-page=question] #takeBack{bottom:max(10px,env(safe-area-inset-bottom))}
+@media(prefers-reduced-motion:reduce){#takeBack{animation:none}}
+@media(min-width:600px){
+ footer:has(#subject){grid-template-columns:minmax(50px,1fr) fit-content(65%) auto minmax(50px,1fr);gap:16px}
+ #subject{grid-column:2}
+ footer:has(#subject) .primary{grid-column:3}
+ footer:has(#subject) .record{grid-column:4}
+}
+@media(orientation:landscape) and (min-width:600px){
+ :root{--g:clamp(24px,4vw,38px)}
+ header,.home{height:56px;padding-top:0}
+ footer .skip{margin-right:0}
+ footer:has(.skip){justify-content:space-between}
+ footer:has(.skip+.primary) .skip{margin-right:auto}
+ footer:has(.skip+.primary)::after{content:"";width:48px;margin-left:auto}
+ .split{display:grid;align-items:start;grid-template-columns:repeat(2,minmax(0,1fr));gap:20px clamp(32px,5vw,54px);padding:16px 0}
+ .options{margin:0}
+ .progress{--up:20px;margin:7px 0 18px}
+ .answer{min-height:48px;padding:2px 0}
+ .add{margin-top:7px}
+ .zero{margin:11vh 0}
+}
+@media(min-width:760px) and (not ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape)))){
+ .home{border-bottom:1px solid var(--line)}
+ .find{position:absolute;z-index:1;top:6px;left:50%;transform:translateX(-50%);padding:0;width:min(454px,55%)}
+ #app[data-done]:not([data-arriving]) .find{top:calc(env(safe-area-inset-top) + 6px);padding:0}
+ .home{height:56px;padding-top:0}
+ #title{font-size:22px}
+}
+@media(max-height:480px) and (min-width:600px){
+ :root{--g:24px}
+ header,.home{height:52px}
+ .find{top:4px}
+ footer{padding-block:6px max(6px,env(safe-area-inset-bottom));min-height:62px}
+ .record{width:46px;height:46px}
+ .split{gap:10px 30px;padding:7px 0}
+ .option{min-height:50px;padding:8px 0}
+ .progress{--up:16px;margin:9px 0 16px}
+ h1{font-size:24px}
+ .zero{margin:8vh 0}
+ .light{left:68%;top:47%}
+ .answer{padding:2px 0;min-height:48px}
+}
+@media(max-width:355px){
+ :root{--g:15px}
+ .primary,.secondary{font-size:15px;padding-inline:15px}
+ footer,footer:has(.record){gap:8px}
+ .meter{gap:2px}
+ header{gap:4px}
+}
+.fold,.unfold{display:none}
+/* Two columns: a computer, and an open iPhone Duo held wide. */
+@media ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))){
+ #app{flex-direction:row}
+ .home .notify{margin-left:auto}
+ .home:not(:has(.notify)) .fold{margin-left:auto}
+ .fold{display:inline-flex;margin-right:-11px;border-radius:10px;color:var(--sub)}
+ .fold svg,.unfold svg{width:20px;height:20px}
+ #app[data-folded] #library{display:none}
+ #app[data-folded] .unfold{display:inline-flex;color:var(--sub)}
+ #app[data-folded][data-root] #workspace>header :is([data-act=back],[data-act=exit]){display:none}
+ .unfold.corner{position:absolute;z-index:2;top:8px;left:12px}
+ #library{--g:20px;--inset:9px;flex:0 0 clamp(286px,22vw,348px);background:var(--sidebar);border-right:1px solid var(--line)}
+ .home{height:60px;padding-top:0}
+ #title{font-size:22px;letter-spacing:-.8px}
+ .queue .itemTitle{-webkit-line-clamp:1}
+ .find{padding:0 9px 8px;gap:5px}
+ .find :is(input,button){min-height:36px;font-size:14px}
+ .find label,.find .tagged{border-radius:9px}
+ .find label{padding-left:10px}
+ .find .tagged{padding:0 9px;font-size:13px}
+ .queue .row{min-height:36px;line-height:20px;font-size:14px;border-radius:9px}
+ .queue section:not(.done) .row{padding-left:38px}
+ .row small{font-size:12px}
+ #app[data-page=home] #workspace{justify-content:center;align-items:center}
+ #app[data-page=home] footer{box-shadow:none;padding:0}
+ .zero{margin:0}
+ #workspace>main{width:100%;max-width:830px;margin-inline:auto}
+ #workspace>main:has(.split){max-width:1080px}
+ .split{padding-top:clamp(24px,6dvh,76px)}
+ #workspace>header:not(.recording){padding-inline:20px}
+ #workspace>header .circle{background:transparent}
+ #app[data-root] #workspace>header [data-act=back],#workspace>header [data-act=exit]{visibility:hidden}
+ #workspace>footer:has(>[data-act=exit]){display:none}
+ #workspace>header .circle svg{width:19px;height:19px}
+ #app[data-page=check] .queue [aria-current] :is(small,.statusMark){display:none}
+ #app:is([data-page=letter],[data-page=check]):has(.queue [aria-current]) #workspace>header>span{visibility:hidden}
+ /* The report gets all remaining height. Its frame keeps the same parent at every width. */
+ #workspace:has(.paper:not([hidden])){display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:minmax(min(30dvh,200px),1fr);grid-auto-rows:max-content}
+ .paper{grid-column:1/-1;grid-row:1;min-width:0;height:100%}
+ #workspace:has(.paper:not([hidden]))>header{order:1;display:flex;gap:0;padding:0 0 0 14px;box-shadow:0 -1px var(--line);height:auto}
+ #workspace:has(.paper:not([hidden]))>header.recording{display:none}
+ #workspace:has(.paper:not([hidden]))>footer{order:1;grid-column:2;padding-inline:16px}
+ #workspace:has(.paper:not([hidden]))>header.recording~footer{grid-column:1/-1}
+ #workspace>:is(.error,.alert,.copyText){grid-column:1/-1}
+ /* What was said stands beside the report it is about. */
+ #app:is([data-page=check],[data-page=letter]) #workspace:has(.paper:not([hidden])){grid-template-columns:minmax(0,1.2fr) minmax(290px,1fr);grid-template-rows:auto minmax(0,1fr);grid-auto-rows:auto}
+ #app:is([data-page=check],[data-page=letter]) #workspace:has(.paper:not([hidden]))>header{grid-column:1/-1;grid-row:1;order:0;box-shadow:0 1px var(--line);height:60px;padding-inline:20px;gap:8px}
+ #app:is([data-page=check],[data-page=letter]) #workspace:has(.paper:not([hidden]))>header [data-act=view]{display:none}
+ #app:is([data-page=check],[data-page=letter]) .paper{grid-column:1;grid-row:2/9;border-right:1px solid var(--line)}
+ #app:is([data-page=check],[data-page=letter]) #workspace:has(.paper:not([hidden]))>:is(main,footer,.error,.alert){grid-column:2;order:0;min-width:0}
+ #app:is([data-page=check],[data-page=letter]) #workspace:has(.paper:not([hidden]))>main{grid-row:2;overflow:auto}
+ #workspace>.error{padding-block:10px}
+}
+/* The same on a touch screen: everything keeps the size of a finger, and grounds run on beside the clock. The phone sometimes
+   names the height of the clock at the top although it stands in the corner: then it is the right side that makes room. */
+@media ((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape))) and (max-width:1099.98px){
+ :root{--g:24px;--band:env(safe-area-inset-top,0px);--clock:clamp(0px,calc((var(--band) - 40px)*99),84px);--r:max(env(safe-area-inset-right,0px),var(--clock))}
+ #app{padding-top:max(0px,calc(var(--band) - var(--clock)))}
+ #library{flex-basis:272px;box-shadow:calc(-1*var(--l)) 0 0 var(--sidebar)}
+ .queue .row{min-height:46px;font-size:16px}
+ .queue .itemTitle{-webkit-line-clamp:2}
+ .find{flex-wrap:wrap}
+ .find label{flex:1 0 100%}
+ .find :is(input,button){min-height:44px;font-size:16px}
+ .find .tagged{flex:1;font-size:15px}
+ .row small{font-size:14px}
+ .group{font-size:14px;min-height:34px}
+ .queue section:not(.done) .row{padding-left:11px}
+ #workspace:has(>.idle){overflow:visible}
+ #workspace button.idle{right:calc(-1*var(--r))}
+ .light{left:calc(50% - var(--r)/2)}
+ .split{grid-template-columns:minmax(0,1fr);padding-top:4px;gap:6px}
+ .progress{--up:11px}
+ #workspace>header:not(.recording){height:48px}
+ #app[data-page=question]:not([data-folded]) #workspace>header{display:none}
+ #app[data-page=question] main{padding-block:12px 8px}
+ .option{min-height:50px}
+}
+@media(hover:hover){
+ button:enabled:hover{background-color:var(--hover)}
+ .queue .row[aria-current]:enabled:hover{background-color:var(--selected)}
+ button:is(.primary,.secondary,.circle,.record):enabled:hover{background-color:var(--line)}
+ button.primary:enabled:hover{background:color-mix(in srgb,var(--fg) 82%,var(--bg))}
+ #workspace>header .circle:enabled:hover,.editor .record:enabled:hover{background:var(--hover)}
+ :is(.link,.text,.skip,.trash){border-radius:10px}
+ .option:enabled:hover{border-radius:10px;box-shadow:none}
+ .option:hover+.option{box-shadow:none}
+}
+/* Six detailed choices still leave room for context and free text at phone widths. */
+.options:has(.option:nth-child(6)) .option{min-height:44px;padding-block:5px;font-size:17px;line-height:1.36}
+.options:has(.option:nth-child(6)) .option small{margin-top:2px;line-height:1.36}
+.options:has(.option:nth-child(6)) :is(.context,.other){font-size:16px}
+@media(orientation:landscape) and (min-width:600px){
+ .split:has(.option:nth-child(6)){padding-block:8px 0}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{animation:none!important}
+ .tidy,.verb{display:none}
+ .pin svg{opacity:1!important;transform:none!important;transition:none}
+ .still{display:inline}
+}
+
+.why{white-space:pre-line}
+</style>
+<div id="app">
+ <aside id="library" aria-label="Musagetes"></aside>
+ <div id="workspace">
+  <div id="delivery" aria-hidden="true"><div class="seal"><i></i><i></i><i></i><b class="down"></b><b class="up"></b></div></div>
+ </div>
+ <button id="takeBack" type="button" hidden></button>
+</div>
+<div class="srOnly" id="sentStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+<script>const VERSION=__VERSION__,SERVICE=__SERVICE__</script>
+<script src="/backend.js"></script><script src="/scenes.js"></script>
+<!-- Phosphor Icons · regular / fill
+MIT License
+
+Copyright (c) 2023 Phosphor Icons
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+-->
+<script>
+// Paths from Phosphor. Keep only the icons used in this offline page.
+const paths={'arrow-counter-clockwise':'M224,128a96,96,0,0,1-94.71,96H128A95.38,95.38,0,0,1,62.1,197.8a8,8,0,0,1,11-11.63A80,80,0,1,0,71.43,71.39a3.07,3.07,0,0,1-.26.25L44.59,96H72a8,8,0,0,1,0,16H24a8,8,0,0,1-8-8V56a8,8,0,0,1,16,0V85.8L60.25,60A96,96,0,0,1,224,128Z',
+ 'folder':'M216,72H131.31L104,44.69A15.86,15.86,0,0,0,92.69,40H40A16,16,0,0,0,24,56V200.62A15.4,15.4,0,0,0,39.38,216H216.89A15.13,15.13,0,0,0,232,200.89V88A16,16,0,0,0,216,72ZM40,56H92.69l16,16H40ZM216,200H40V88H216Z',
+ 'bell':'M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z',
+ 'sidebar-simple':'M216,40H40A16,16,0,0,0,24,56V200a16,16,0,0,0,16,16H216a16,16,0,0,0,16-16V56A16,16,0,0,0,216,40ZM40,56H80V200H40ZM216,200H96V56H216V200Z',
+ 'caret-left':'M165.66,202.34a8,8,0,0,1-11.32,11.32l-80-80a8,8,0,0,1,0-11.32l80-80a8,8,0,0,1,11.32,11.32L91.31,128Z',
+ 'caret-right':'M181.66,133.66l-80,80a8,8,0,0,1-11.32-11.32L164.69,128,90.34,53.66a8,8,0,0,1,11.32-11.32l80,80A8,8,0,0,1,181.66,133.66Z',
+ 'magnifying-glass':'M229.66,218.34l-50.07-50.06a88.11,88.11,0,1,0-11.31,11.31l50.06,50.07a8,8,0,0,0,11.32-11.32ZM40,112a72,72,0,1,1,72,72A72.08,72.08,0,0,1,40,112Z',
+ 'x':'M205.66,194.34a8,8,0,0,1-11.32,11.32L128,139.31,61.66,205.66a8,8,0,0,1-11.32-11.32L116.69,128,50.34,61.66A8,8,0,0,1,61.66,50.34L128,116.69l66.34-66.35a8,8,0,0,1,11.32,11.32L139.31,128Z',
+ 'trash':'M216,48H176V40a24,24,0,0,0-24-24H104A24,24,0,0,0,80,40v8H40a8,8,0,0,0,0,16h8V208a16,16,0,0,0,16,16H192a16,16,0,0,0,16-16V64h8a8,8,0,0,0,0-16ZM96,40a8,8,0,0,1,8-8h48a8,8,0,0,1,8,8v8H96Zm96,168H64V64H192ZM112,104v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Zm48,0v64a8,8,0,0,1-16,0V104a8,8,0,0,1,16,0Z',
+ 'export':'M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z',
+ 'shield-check-fill':'M208,40H48A16,16,0,0,0,32,56v56c0,52.72,25.52,84.67,46.93,102.19,23.06,18.86,46,25.26,47,25.53a8,8,0,0,0,4.2,0c1-.27,23.91-6.67,47-25.53C198.48,196.67,224,164.72,224,112V56A16,16,0,0,0,208,40Zm-34.32,69.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z',
+ 'circle':'M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm0,192a88,88,0,1,1,88-88A88.1,88.1,0,0,1,128,216Z',
+ 'circle-fill':'M232,128A104,104,0,1,1,128,24,104.13,104.13,0,0,1,232,128Z',
+ 'stop-fill':'M216,56V200a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V56A16,16,0,0,1,56,40H200A16,16,0,0,1,216,56Z',
+ 'chat-fill':'M48,40H208a24,24,0,0,1,24,24V168a24,24,0,0,1-24,24H128L84,228a8,8,0,0,1-13-6V192H48a24,24,0,0,1-24-24V64A24,24,0,0,1,48,40Z',
+ 'check-circle-fill':'M128,24A104,104,0,1,0,232,128,104.11,104.11,0,0,0,128,24Zm45.66,85.66-56,56a8,8,0,0,1-11.32,0l-24-24a8,8,0,0,1,11.32-11.32L112,148.69l50.34-50.35a8,8,0,0,1,11.32,11.32Z'
+}
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 256 256" fill="currentColor"><path d="'+paths[k]+'"/></svg>'
+const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
+// Format display copy, never rewrite a typed answer in its editor.
+const spaced=s=>String(s).replace(/(\p{Script=Han})(?=\d)|(\d)(?=\p{Script=Han})/gu,'$1$2 ')
+const copy=s=>esc(spaced(s))
+const btn=(action,label,cls='',aria='',description='')=>{
+ const pressed=/^(tag:|pick:|(context|other)\b)/.test(action)?' aria-pressed="'+/\b(active|selected)\b/.test(cls)+'"':''
+ return '<button class="'+cls+'" data-act="'+esc(action)+'"'+pressed+(aria?' aria-label="'+esc(aria)+'"':'')+(description?' aria-describedby="'+description+'"':'')+'>'+label+'</button>'
+}
+const circle=(act,k,label)=>btn(act,icon(k),'circle',label)
+
+const folded=()=>{try{return localStorage.folded==='1'}catch{return false}}
+// The app holds only views, unsent editor buffers and copies of backend snapshots.
+const app=document.querySelector('#app'), $=s=>app.querySelector(s)
+const library=$('#library'), workspace=$('#workspace'), delivery=$('#delivery')
+const sentStatus=document.querySelector('#sentStatus')
+const motionPreference=matchMedia('(prefers-reduced-motion: reduce)')
+const reduced=()=>motionPreference.matches
+const token=id=>encodeURIComponent(String(id))
+const lookup=(items,key)=>items.find(x=>token(x.id)===key)
+const arrow=icon('caret-right')
+const unfoldButton=(cls='')=>btn('fold',icon('sidebar-simple'),'circle unfold'+cls,'展开侧栏')
+const bar=(name,right=circle('exit','x','关闭'))=>'<header>'+unfoldButton()+circle('back','caret-left','返回')+'<span>'+copy(name)+'</span>'+right+'</header>'
+const footer=s=>'<footer>'+s+'</footer>'
+const primary=(act,text,cls='')=>btn(act,text,'primary '+cls)
+const pad=()=>({rows:[],note:'',editing:null})
+const corrections=new Map(),drafts=new Map(),papers=new Map(),stops=new Map(),short=new Set
+const asked=new Map()                                     // questionnaire that was answered → its questions, which never change
+const unsent=new Map()                                    // question → what stands in its field and was not sent
+const getPad=(map,id)=>{if(!map.has(id))map.set(id,pad());return map.get(id)}
+let surveys=[],qs=[],docs=[],artifacts=[],letters=[],connect
+// What is done, as the list shows it: all of it or what was searched for, a page at a time.
+let past={words:'',tag:'',entries:[],next:null,pages:1,goal:1,waiting:[],wrote:0},newest='',reading=0,wrote=0
+let v={page:'loading'},stack=[],session=0,offline=false,busy=false,pending=false
+let unlockTimer,showTimer,pollTimer,press,clockTimer,blockedPress=false,finish=null,skipMotion=false
+motionPreference.addEventListener('change',()=>{if(reduced())finish?.(true)})
+let notice=null,opening=location.pathname.match(/^\/t\/([\w-]+)$/)?.[1]??null
+let capture=null,loadVersion=0,changeNumber=0,watchUntil=0
+const selectionTime=155,readTime=180
+const todo=()=>docs.filter(d=>d.stage!=='working')   // a recording that is being worked on asks for nothing
+const total=()=>qs.length+todo().length
+const mainScroll=()=>(v.page==='home'?$('.libraryList'):$('main'))?.scrollTop||0
+const rows=()=>v.pad.rows
+const message=(err,fallback)=>err?.message&&/[\u3400-\u9fff]/.test(err.message)?err.message:fallback
+function age(iso){
+ const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(iso))/60000))
+ if(!Number.isFinite(minutes))return ''
+ return minutes<1?'刚刚':minutes<60?minutes+' 分钟前':minutes<1440?Math.floor(minutes/60)+' 小时前':Math.floor(minutes/1440)+' 天前'
+}
+function guard(ms=readTime){
+ clearTimeout(unlockTimer)
+ app.setAttribute('aria-disabled','true')
+ unlockTimer=setTimeout(()=>app.removeAttribute('aria-disabled'),ms)
+}
+function show(delay=0){
+ clearTimeout(showTimer)
+ if(delay){
+  guard(delay+readTime)
+  showTimer=setTimeout(()=>show(),delay)
+  return
+ }
+ render()
+ guard()
+}
+function go(next,delay=0){
+ if(unfolding){v=next;unfolding=null;show();return}
+ v.scroll=mainScroll();stack.push(v);v=next
+ try{history.pushState({session,depth:stack.length},'')}catch{}
+ show(delay)
+}
+// With the list always in view, the first task stands open beside it. Nothing has to be started.
+const wide=matchMedia('((min-width:1100px) or ((min-width:900px) and (min-height:540px) and (orientation:landscape)))')
+let unfolding=null,seeking=false
+// A review is followed by a review, an answer by a question.
+const first=()=>todo().length&&(v.reviews||!qs.length)?'next':'resume'
+function unfold(){
+ if(v.page!=='home'||busy||pending||capture||v.problem||!wide.matches||seeking)return
+ unfolding=v
+ if(finding())openShown()
+ else if(first()==='next')openDoc(todo()[0])
+ else if(qs.length)resume()
+ unfolding=null
+}
+wide.onchange=()=>{if(v.page==='home'){v.scroll=mainScroll();render()}else{besideReport();scheduleRead()}}
+const outline=d=>JSON.stringify([d.surveys.map(s=>s.questions.map(q=>[q.id,q.saved])),d.docs.map(x=>[x.id,x.stage,x.silent,x.count]),doneMark(d.done)])
+const doneMark=d=>JSON.stringify(d.entries.map(x=>[x.id,x.title,x.picked,x.unread,x.page,x.editable,x.rows]))
+let outlined=''
+const surveysOf=o=>o&&JSON.stringify(JSON.parse(o)[0])
+// What arrives while a task is open joins the list. The open task stays as it is.
+async function keepList(){
+ const page=v,was=wrote
+ try{
+  const data=await backend.load(), next=outline(data)
+  if(v!==page||pending||busy||wrote!==was||next===outlined)return
+  const asked=surveysOf(outlined)!==surveysOf(next)
+  const stage=v.doc?.stage
+  install(data)
+  for(const view of [v,...stack]){
+   if(view.order)view.order=view.order.map(q=>qs.find(x=>x.key===q.key)||q)
+   if(view.doc)view.doc=docs.find(d=>d.id===view.doc.id)||{...view.doc,stage:null}
+  }
+  if(capture)renderLibrary()                             // they talk: only the list moves
+  else if(v.page==='doc'&&v.doc.stage!==stage){if(v.doc.silent)v.problem=unheard();v.scroll=mainScroll();render()}
+  else if(v.page!=='question'||v.other||!asked)renderLibrary()
+  else if(!qs.includes(question())&&!question().saved)home()
+  else{v.scroll=mainScroll();render()}
+ }catch{}finally{if(page===v)scheduleRead()}
+}
+function home(reviews=v.reviews,extra={},delay=0){
+ for(const s of surveys)s.questions=s.questions.filter(q=>!q.saved)
+ surveys=surveys.filter(s=>s.questions.length);qs=surveys.flatMap(s=>s.questions)
+ stack=[];session++;v={page:'home',reviews,...extra}
+ try{history.replaceState({session,depth:0},'')}catch{}
+ show(delay)
+}
+function back(delay=0){
+ if(delay){guard(delay+readTime);showTimer=setTimeout(()=>back(),delay);return}
+ if(stack.length&&history.state?.session===session&&history.state.depth===stack.length){guard();history.back()}
+ else{v=stack.pop()||{page:'home',reviews:v.reviews};show()}
+}
+onpopstate=async e=>{
+ if(busy){skipMotion=true;finish?.(true);return}
+ if(pending||(capture&&!capture.field)){try{history.pushState({session,depth:stack.length},'')}catch{};return}
+ if(capture){
+  try{await releaseCapture(false)}
+  catch{show();return}
+ }
+ if(e.state?.session===session&&stack.length){v=stack.pop();show()}
+ else home()
+}
+function install(data){
+ const previous=new Map(qs.map(q=>[q.key,q]))
+ surveys=data.surveys.map(s=>({...s,questions:s.questions.map(q=>{
+  const key=JSON.stringify([s.id,q.id]), prior=previous.get(key)
+  return {...q,key,survey:s.id,group:s.title,skip:!q.saved&&prior?.skip,
+   custom:unsent.get(key)??prior?.custom??q.saved?.text??''}
+ })})).filter(s=>s.questions.length)
+ qs=surveys.flatMap(s=>s.questions)
+ docs=data.docs.map(d=>({...d}));connect=data.connect;outlined=outline(data)
+ for(const stop of stops.values()){
+  const i=docs.findIndex(d=>d.id===stop.doc.id)
+  if(i<0)docs.push(stop.doc)
+  else docs[i]=stop.doc
+ }
+ letters=data.done.entries.filter(x=>x.kind!=='product');artifacts=data.done.entries.filter(x=>x.kind==='product')
+ const mark=doneMark(data.done),changed=mark!==newest
+ newest=mark
+ if(!finding()&&past.goal===1){past.entries=data.done.entries;past.next=data.done.next;past.wrote=wrote}
+ else if(changed)readPast(past.goal)
+ for(const [id,p] of papers){
+  const d=[...docs,...artifacts,...past.entries].find(x=>x.added&&x.id===id)
+  if(d&&p.added?d.added!==p.added:![v,...stack].some(x=>x.doc?.id===id)){p.frame.remove();papers.delete(id)}   // a report opened from a letter has no date of its own
+ }
+}
+function trouble(err,fallback,again){
+ v.scroll=mainScroll()
+ v.problem={text:message(err,fallback),again}
+ render()
+}
+const lack=()=>v.page==='check'&&v.doc.stage!=='working'&&short.has(v.doc.id)?{text:'有一段录音没存下来',again:record}:null
+function warning(){
+ const problem=v.problem||lack()
+ return problem?'<div class="alert" role="alert"><span>'+esc(problem.text)+'</span>'+btn('retry','再试一次','link')+'</div>':''
+}
+// Serialize writes. Read-only requests belong to their screen and never hold Back hostage.
+// then: what follows once it is stored. It also follows a second try.
+async function write(task,fallback='保存失败',then){
+ if(pending||busy)return
+ const page=v
+ let stored=false
+ pending=true;app.dataset.pending=''
+ delete page.problem
+ const slow=setTimeout(()=>{
+  if(v!==page||!pending)return
+  const status=document.createElement('div')
+  status.className='slow';status.setAttribute('role','status');status.textContent='处理中…'
+  workspace.append(status)
+ },420)
+ try{await task();stored=true}
+ catch(e){if(page===v)trouble(e,fallback,()=>write(task,fallback,then))}
+ finally{clearTimeout(slow);$('.slow')?.remove();pending=false;wrote++;delete app.dataset.pending}
+ if(stored&&page===v)then?.()
+}
+// The service has another version of this page: it is read anew while nobody is at something, once for each version.
+function renewed(){
+ const now=backend.version
+ if(!now||now===VERSION||v.page!=='home'||capture||stops.size||finding()||past.reading||mainScroll()>0||document.activeElement===$('.find input')||qs.some(q=>unsent.has(q.key))||[...drafts.values(),...corrections.values()].some(x=>x.note?.trim()||x.editing||x.left?.size))return false
+ try{if(sessionStorage.version===now)return false;sessionStorage.version=now}catch{return false}
+ location.reload();return true
+}
+async function refresh(){
+ const page=v, ticket=++loadVersion
+ clearTimeout(pollTimer)
+ try{
+  const data=await backend.load()
+  if(v!==page||ticket!==loadVersion||pending||busy)return
+  if(renewed())return
+  const first=page.page==='loading',left=first&&await backend.unsent?.().catch(()=>[])||[]
+  if(v!==page||ticket!==loadVersion)return
+  const same=page.snapshot===JSON.stringify(data)
+  if(!same||page.problem||first){
+   if(data.docs.some(d=>!docs.some(old=>old.id===d.id)))watchUntil=0
+   for(const handle of left){                              // what a page from before could not hand over
+    const known=data.docs.find(d=>d.id===handle.id)||data.done.entries.find(x=>x.id===handle.id||x.todo===handle.id),old=stops.get(handle.id)
+    if(old)old.handle={stop:(a=>async()=>{await a.stop();await handle.stop()})(old.handle),discard:(a=>async()=>{await a.discard();await handle.discard()})(old.handle)}
+    else stops.set(handle.id,{doc:{count:0,title:'',...known,id:handle.id,stage:'working'},handle})
+   }
+   install(data)
+   if(left.length)for(const job of [...stops.values()])void handOver(job).then(()=>{setMicAvailability();if(v.page==='home')refresh();else renderLibrary()})
+   if(first){home(!qs.length,{snapshot:JSON.stringify(data)});arrive();return}
+   page.snapshot=JSON.stringify(data)
+   delete page.problem
+   page.scroll=mainScroll()
+   render()
+  }else{
+   if(drawn!==new Date().toDateString())renderLibrary()
+   for(const el of app.querySelectorAll('[data-date]'))el.textContent=age(el.dataset.date)
+   markUnpicked()
+  }
+ }catch(e){
+  if(page===v&&ticket===loadVersion&&!busy)trouble(e,'加载失败',refresh)
+ }finally{if(page===v)scheduleRead()}
+}
+function arrive(){
+ const id=opening
+ opening=null
+ if(!id)return
+ const survey=surveys.find(s=>s.id===id), d=docs.find(d=>d.id===id), a=artifacts.find(d=>d.id===id)
+ if(survey){home(false);start(survey.questions.find(q=>!q.saved)||survey.questions[0])}
+ else if(d){home(true);openDoc(d)}
+ else if(a)openReport(a,{product:true})
+ else{
+  const page=v
+  seeking=true
+  backend.past({todo:id}).then(({entries})=>entries.find(x=>x.kind==='product')||entries.find(x=>x.kind==='review'),()=>{}).then(x=>{seeking=false;if(v!==page)return;if(x?.kind==='review')openLetter(x);else if(x)openReport(x,{product:true});else unfold()})
+ }
+}
+let caught=0
+function scheduleRead(){
+ clearTimeout(pollTimer)
+ if(document.hidden||v.problem&&!v.misses&&!writing()||stops.has(v.doc?.id)&&!v.recording)return             // a recording that did not begin holds up nothing that was said before it
+ const at=caught;caught=wrote                                                   // what they did themselves moves in the list at once, not later under their finger
+ if(v.page==='home'){
+  const urgent=docs.some(d=>d.stage==='working')||Date.now()<watchUntil
+  pollTimer=setTimeout(refresh,at!==wrote?0:urgent?950:5000)
+ }else if(v.page==='check'&&(!v.fetched||v.doc.stage==='working')||writing())pollTimer=setTimeout(readDraft,v.misses?1500:v.fetched?450:0)
+ else if(listed()||docs.some(d=>d.stage==='working'))pollTimer=setTimeout(keepList,at!==wrote?0:docs.some(d=>d.stage==='working')||Date.now()<watchUntil?1500:5000)
+}
+// An open letter whose entry has another id, since it has left or was changed, follows it, with its words if those are others: not under somebody who writes, and not while a request is on its way.
+function follow(){
+ const said=rows=>JSON.stringify(rows.map(r=>[r.id,r.text])),at=v
+ let other=false
+ for(const {letter:l,pad:state,problem} of [v,...stack]){
+  const x=l?.editable&&!past.entries.some(x=>x.id===l.id)&&past.entries.find(x=>x.editable&&x.todo===l.todo)
+  if(!x)continue
+  if(said(x.rows)!==said(state.rows)){
+   if(past.wrote!==wrote||busy||pending||capture||offered||problem||state.editing||state.note.trim())continue
+   l.rows=x.rows;state.rows=x.rows.map(r=>({...r}));delete l.gone;other||=l===at.letter
+  }
+  Object.assign(l,{id:x.id,left:x.left,session:x.session})
+ }
+ return other
+}
+const listed=()=>wide.matches&&/^(question|doc|check|letter)$/.test(v.page)
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){clearTimeout(pollTimer);return}
+ if(v.page==='home')refresh()
+ else scheduleRead()
+ const d=v.doc,paper=d&&papers.get(d.id)
+ if(paper&&!paper.ready)setTimeout(()=>{if(!paper.ready&&papers.get(d.id)===paper&&!capture)anew(d)},1500)
+})
+
+const verbs=['Tidying','Pondering','Sifting','Untangling','Jiggling','Sorting','Mulling','Marbling','Gathering','Polishing']
+const mark='<span class="tidy" aria-hidden="true"><i></i><i></i><i></i></span>'
+function thinking(small=false){
+ if(small)return '<span class="statusMark" role="img" aria-label="正在转写">'+mark+'<span class="still">正在转写</span></span>'
+ return '<span class="waiting" role="status" aria-label="正在转写">'+mark+
+  '<span class="verb" aria-hidden="true"><span>'+verbs[0]+'</span><i class="shine" data-word="'+verbs[0]+'"></i></span><span class="still">正在转写</span></span>'
+}
+app.addEventListener('animationiteration',e=>{
+ if(e.animationName!=='sweep'||e.pseudoElement||!e.target.matches('.shine'))return
+ const el=e.target, word=verbs[(verbs.indexOf(el.dataset.word)+1)%verbs.length]
+ el.previousElementSibling.textContent=el.dataset.word=word
+})
+function dated(at,pending=false){
+ return '<small data-date="'+esc(at)+'"'+(pending?' class="unpicked"':'')+'>'+age(at)+'</small>'
+}
+function markUnpicked(){
+ for(const el of library.querySelectorAll('.unpicked'))if(Date.now()-Date.parse(el.dataset.left)>=180000)el.textContent='尚未取走'
+}
+const tagOf=x=>x.questions||x.kind==='answers'?'问卷':'Artifact'
+const tag=x=>'<span class="tag">'+tagOf(x)+'</span>'
+const marks=(x,status)=>status?'<span class="marks">'+tag(x)+status+'</span>':tag(x)
+const finding=()=>!!(past.words||past.tag)
+const wanted=(kind,...texts)=>(!past.tag||past.tag===kind)&&past.words.toLowerCase().split(/\s+/).every(w=>texts.join(' ').toLowerCase().includes(w))
+function period(at){
+ const day=d=>new Date(d.getFullYear(),d.getMonth(),d.getDate()),then=new Date(at),days=Math.round((day(new Date())-day(then))/86400000)
+ return days<1?'今天':days<2?'昨天':days<8?'过去 7 天':days<31?'过去 30 天':then.getFullYear()+' 年 '+(then.getMonth()+1)+' 月'
+}
+function entry(action,title,status=''){
+ return btn(action,'<span class="itemTitle" title="'+esc(title)+'">'+copy(title)+'</span>'+status,'row')
+}
+function listing(){
+ let h=surveys.map(survey=>{
+  const questions=survey.questions.filter(q=>wanted('questions',survey.title,q.text,q.why||'',...q.options.map(o=>o.label)))
+  return questions.length?'<section><h2 class="group">'+icon('folder')+'<span title="'+esc(survey.title)+'">'+copy(survey.title)+'</span>'+tag(survey)+'</h2>'+
+  questions.map(q=>{
+   const status=q.saved?'<span class="answered" role="img" aria-label="已回答">'+icon('check-circle-fill')+'</span>':q.skip?'<small>已跳过</small>':''
+   return entry('q:'+qs.indexOf(q),q.text,status)
+  }).join('')+'</section>':''
+ }).join('')
+ const found=docs.filter(d=>wanted('artifact',d.title)||past.waiting.includes(d.id)&&past.tag!=='questions'),working=found.filter(d=>d.stage==='working')
+ h+=found.filter(d=>d.stage!=='working').map(d=>entry('doc:'+token(d.id),d.title,marks(d,
+  d.stage||d.silent?'<small>'+(d.stage==='failed'?'没转成文字':d.stage?d.count+' 条待发':'没听清')+'</small>':''))).join('')
+ // What is still being written down asks for nothing yet: below what waits, under one moving mark.
+ if(working.length)h+='<section class="working"><h2 class="group">'+thinking(true)+'<span>处理中</span></h2>'+working.map(d=>entry('doc:'+token(d.id),d.title,tag(d))).join('')+'</section>'
+ let at
+ for(const x of past.entries){
+  const now=period(x.at)
+  if(now!==at)h+=(at?'</section>':'')+'<section class="done"><h2 class="group">'+(at=now)+'</h2>'
+  h+=x.kind==='product'?entry('product:'+token(x.id),x.title,(x.unread?'<span class="dot" role="img" aria-label="未读">'+icon('circle-fill')+'</span>':'')+tag(x)):
+   entry('letter:'+token(x.id),x.title,x.picked?tag(x):marks(x,'<small class="unpicked" data-left="'+esc(x.left||x.at)+'"></small>'))
+ }
+ if(at)h+='</section>'
+ if(past.failed)h+='<p class="notice" role="alert">'+esc(past.failed)+btn('more-past','再试一次','link')+'</p>'
+ else if(!h&&finding()&&!past.reading)h='<p class="zero sub">没有找到<br>'+btn('all','显示全部','link')+'</p>'
+ return h
+}
+// Reads as many pages as are wanted, from the newest on. from: the page after the last one that is shown. fresh: other words or another tag than what is shown.
+async function readPast(pages=1,from=null,fresh=false){
+ const ticket=++reading,{words,tag}=past,was=wrote
+ let entries=from?past.entries:[],next=from,found=past.waiting
+ past.reading=true;past.goal=from?past.pages+1:pages;delete past.failed
+ app.toggleAttribute('data-seeking',fresh)
+ try{
+  for(let i=0;i<pages&&(i===0||next);i++){
+   const got=await backend.past({words,tag,before:next})
+   if(ticket!==reading)return
+   const known=new Set(entries.map(x=>x.id))
+   entries=entries.concat(got.entries.filter(x=>!known.has(x.id)));next=got.next;found=got.waiting||[]
+  }
+  past.entries=entries;past.next=next;past.pages=past.goal;past.waiting=found;past.wrote=pending?-1:was            // what was sent since may be missing in it
+ }catch(e){
+  if(ticket!==reading)return
+  if(fresh){past.entries=[];past.next=null;past.waiting=[]}
+  past.goal=past.pages;past.failed=message(e,'没有取到');past.again=()=>readPast(pages,from,fresh)
+ }finally{if(ticket===reading){past.reading=false;app.removeAttribute('data-seeking');if(!busy)renderLibrary()}}
+}
+function find(change){
+ Object.assign(past,change,{pages:1,waiting:[]})
+ app.toggleAttribute('data-finding',finding())
+ for(const b of library.querySelectorAll('.tagged')){const on=b.dataset.act==='tag:'+past.tag;b.classList.toggle('active',on);b.setAttribute('aria-pressed',on)}
+ $('.libraryList').scrollTop=0
+ readPast(1,null,true)
+}
+let typed
+function search(e){
+ clearTimeout(typed)
+ if(e.isComposing)return
+ typed=setTimeout(()=>{const words=$('.find input').value.trim();if(words!==past.words)find({words})},220)
+}
+const further=()=>{const l=$('.libraryList');if(past.next&&!past.reading&&!past.failed&&l.clientHeight&&l.scrollTop+l.clientHeight>l.scrollHeight-700)readPast(1,past.next)}
+// The same list fills the phone home screen and stays beside the desktop workspace. The field in it stays the same one while the list changes.
+let topHTML='',listHTML='',standing=null,drawn=''
+library.innerHTML='<header class="home"></header><search class="find"><label>'+icon('magnifying-glass')+'<input type="search" placeholder="搜索" aria-label="搜索" enterkeyhint="search" autocomplete="off" autocapitalize="off" spellcheck="false">'+btn('clear',icon('x'),'','清除')+'</label>'+
+ btn('tag:questions','问卷','tagged')+btn('tag:artifact','Artifact','tagged')+'</search><div class="libraryList"></div>'
+$('.find input').oninput=search
+$('.find input').addEventListener('compositionend',()=>search({}))                 // the last input of an input method still counts as composing
+// A press takes the focus out of the field, and the window would come back under the finger before it lifts.
+library.addEventListener('mousedown',e=>{if(e.target.closest('button')&&document.activeElement===$('.find input'))e.preventDefault()})
+$('.find input').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)e.target.blur()}
+$('.libraryList').onscroll=further
+function renderLibrary(){
+ if(follow()){v.scroll=mainScroll();render();return}
+ const list=$('.libraryList'),active=list.contains(document.activeElement)?document.activeElement.dataset.act:null,scroll=list.scrollTop
+ const top='<span id="title">Musagetes</span>'+(notice==='ask'?btn('notify',icon('bell'),'notify','打开通知'):'')+btn('fold',icon('sidebar-simple'),'fold','收起侧栏')
+ if(top!==topHTML)$('.home').innerHTML=topHTML=top
+ let h=''
+ if(offline)h+='<p class="notice">没有网络</p>'
+ if(notice==='install'||notice==='off')h+='<p class="notice">'+(notice==='install'?'分享 → 添加到主屏幕，才能收到通知':'通知已关：设置 → 通知 → Musagetes')+'</p>'
+ h+='<div class="queue">'+listing()+'</div>'
+ library.inert=v.page==='loading'
+ drawn=new Date().toDateString()
+ if(h!==listHTML){
+  list.innerHTML=listHTML=h
+  list.scrollTop=scroll
+  if(active)[...list.querySelectorAll('[data-act]')].find(b=>b.dataset.act===active)?.focus({preventScroll:true})
+ }
+ markUnpicked()
+ const page=v.reference?stack.at(-1):v
+ const key=page?.page==='question'?'q:'+qs.indexOf(page.order[page.index]):
+  v.letter?'letter:'+token(v.letter.id):v.doc&&!v.reference?(v.product?'product:':'doc:')+token(v.doc.id):null
+ const previous=library.querySelector('[aria-current]')
+ if(previous?.dataset.act!==key){
+  previous?.removeAttribute('aria-current')
+  const current=key&&library.querySelector('.queue [data-act="'+CSS.escape(key)+'"]')
+  if(current){
+   current.setAttribute('aria-current','page')
+   if(key!==standing)current.scrollIntoView({block:'nearest'})                   // not again while they look further down
+  }
+ }
+ standing=key
+ app.toggleAttribute('data-none',v.page==='home'&&finding()&&!waiting())
+ further()
+}
+// The first thing that waits among what is shown.
+const openShown=()=>{const [act,key]=(waiting()?.dataset.act||'').split(':');if(act==='doc')openDoc(lookup(docs,key));else if(act==='q')start(qs[+key])}
+const waiting=()=>library.querySelector('.queue>.row,.queue section:not(.done,.working) .row')
+// What stands where a list is empty. Each light brings its own two lines. A tap turns to the next, and so does the time.
+let idling=false,scene,since=0
+const telling=()=>scenes[scene].tale.map((line,i)=>'<span style="--i:'+i+'">'+line+'</span>').join('')
+function idle(){
+ if(!idling||!scene){scene=nextLight();since=performance.now()}
+ return btn('tale',lightOf(scene)+'<p><small>暂时没有事情让你审批</small><span class="tale">'+telling()+'</span></p>','idle'+(idling?' stay':''))
+}
+function turnPage(){
+ const el=$('.idle'),old=el.querySelectorAll('.light')
+ scene=nextLight();since=performance.now()
+ for(const x of old){x.classList.add('out');setTimeout(()=>x.remove(),700)}
+ el.classList.remove('stay')
+ el.insertAdjacentHTML('afterbegin',lightOf(scene))
+ el.querySelector('.tale').innerHTML=telling()
+}
+setInterval(()=>{if(performance.now()-since>45000&&$('.idle')&&!document.hidden&&!reduced()&&!app.hasAttribute('data-arriving'))turnPage()},1000)
+const begin=()=>'<section class="begin"><h1>连上你的第一个 agent</h1><div>'+(connect.skill?primary('take:skill','复制 skill'):'')+btn('take:mcp','复制 MCP 地址',connect.skill?'secondary':'primary')+'</div><p role="status">粘贴给 Claude Code、Codex，或者别的 agent</p></section>'
+async function take(what){
+ const b=$('[data-act="take:'+what+'"]'),name=b.dataset.name||=b.textContent,text=connect[what]
+ try{await navigator.clipboard.writeText(text)}catch{$('.begin p').textContent=text;getSelection().selectAllChildren($('.begin p'));return}
+ b.style.minWidth=b.offsetWidth+'px';b.textContent='已复制'
+ clearTimeout(b.back);b.back=setTimeout(()=>b.textContent=name,2600)
+}
+function dashboard(){
+ if(!total()&&connect)return warning()+begin()
+ if(!total())return warning()+idle()
+ return warning()+(wide.matches?'':footer(primary(first(),'开始任务')))
+}
+
+const question=()=>v.order[v.index]
+function start(q){
+ const i=qs.indexOf(q), restart=qs.every(x=>x.saved||x.skip)
+ const order=qs.slice(i).concat(qs.slice(0,i)).filter(x=>x===q||(!x.saved&&(!x.skip||restart)))
+ go({page:'question',order,index:0})
+}
+function resume(){
+ const q=qs.find(q=>!q.saved&&!q.skip)||qs.find(q=>!q.saved)
+ if(q)start(q)
+}
+// Back to a question that was answered, to choose again. After it they are where they came from.
+function step(index){
+ offer(null);ahead=null
+ const next={page:'question',order:v.order,index,jumped:true}
+ if(v.jumped){v=next;show()}else go(next)
+}
+function advance(delay){
+ if(v.jumped)back(delay)
+ else if(v.index+1<v.order.length)go({page:'question',order:v.order,index:v.index+1},delay)
+ else if(v.order.some(q=>q.saved))finished(false,delay)
+ else home(!!todo().length,{},delay)
+}
+// Which option is meant: the one with this label, else the one at this place.
+function choice(q,x){
+ const all=q.options||[],i=all.findIndex(o=>String(o.label)===String(x))
+ return i<0&&Number.isInteger(x)&&all[x]?x:i
+}
+
+const moreContext='I need more context（Agent 会发送一个审阅稿）'
+// row: which one it is, on a page with several. field: stands in place of 其他 while they write.
+function choices(q,a,field,row,chosen=''){
+ const at=row===undefined?'':':'+row,named=act=>at?act+':'+at:act
+ const option=(action,label,selected,cls='')=>btn(action,icon(selected?'check-circle-fill':'circle')+'<span>'+label+'</span>','option '+cls+(selected?' selected'+chosen:''))
+ return '<div class="options">'+(q.options||[]).map((o,i)=>{
+  const recommended=choice(q,q.recommended)===i
+  return option('pick:'+i+at,copy(o.label)+(recommended?' <b>推荐</b>':'')+(o.detail?'<small>'+copy(o.detail)+'</small>':''),a&&choice(q,a.choice)===i)
+ }).join('')+option(named('context'),moreContext,a?.more,'context')+
+  (field||option(named('other'),a?.text?copy(a.text):'其他',!!a?.text,'other'))+'</div>'
+}
+function questionPage(){
+ const q=question(),a=v.unsaved??q.saved,all=v.order
+ if(unsent.has(q.key))v.other=true
+ const progress=all.length<2?'':'<div class="progress" role="group" aria-label="第 '+(v.index+1)+' 题，共 '+all.length+' 题">'+
+  all.map((x,i)=>x!==q&&x.saved?btn('step:'+i,'','lit','第 '+(i+1)+' 题，已答'):'<i'+(x===q?' class="current"':'')+'></i>').join('')+'</div>'
+ let h=bar('')+'<main><div class="split"><div>'+progress+'<h1>'+copy(q.text)+'</h1>'+(q.why?'<p class="why">'+copy(q.why)+'</p>':'')
+ return h+'</div>'+choices(q,a,v.other&&editor('other',q.custom,'其他','确定'))+'</div></main>'+warning()+footer(btn('skip','跳过','skip'))
+}
+async function saveAnswer(q,a){
+ await backend.save(q.survey,q.id,a)
+ q.saved=a;q.skip=false
+ unsent.delete(q.key)
+ if(a?.text!=null)q.custom=a.text
+}
+function selectAnswer(action,idx,b){
+ const q=question()
+ if(action==='custom'&&!q.custom?.trim())return
+ const a=action==='skip'?null:action==='context'?{more:true}:action==='custom'?{text:q.custom.trim()}:{choice:q.options[idx].label}
+ const begin=performance.now(),before=q.saved||null
+ let words=unsent.get(q.key)
+ const highlight=()=>{
+  for(const option of app.querySelectorAll('.option')){
+   const on=option===b
+   option.classList.toggle('selected',on)
+   option.setAttribute('aria-pressed',String(on))
+   option.querySelector('svg').outerHTML=icon(on?'check-circle-fill':'circle')
+  }
+  b.classList.add('chosen')
+ }
+ highlight()
+ const wait=()=>Math.max(0,selectionTime-(performance.now()-begin))
+ if(!a){q.skip=!q.saved;v.other=false;advance(wait());return}
+ return write(async()=>{
+  if(action==='custom')words=a.text=q.custom.trim()
+  v.unsaved=a
+  await saveAnswer(q,a)
+  delete v.unsaved
+  v.other=false
+ },'答案没发出',()=>{
+  if(a.more)watchUntil=Date.now()+30000
+  trail.push({q})
+  offer(async()=>{await saveAnswer(q,before)},()=>{
+   const at=v.page==='question'?v.order.findIndex(x=>x.key===q.key):-1,back=qs.find(x=>x.key===q.key)
+   // What was written stands in the field again. The list may have been read anew since.
+   for(const x of [q,back,v.order?.[at]])if(x){x.saved=before;if(words)x.custom=words}
+   if(words)unsent.set(q.key,words)
+   if(at>=0)step(at)
+   else if(before)go({page:'question',order:[q],index:0})
+   else if(back){home(0);start(back)}
+  })
+  advance(wait())
+ })
+}
+
+// Text entry uses the same controls for a custom answer, a remark and an inline edit.
+const fields={other:['custom','其他'],add:['add','补充'],edit:['commit','修改']}
+function editor(key,text,placeholder,confirm){
+ const [act,label]=fields[key]
+ return '<form class="editor '+key+'" data-field="'+key+'"><div class="box"><textarea rows="1" aria-label="'+label+'" placeholder="'+esc(placeholder)+'" enterkeyhint="done">'+esc(text)+'</textarea>'+
+  '<canvas hidden class="sound" aria-hidden="true"></canvas>'+btn('cancelDictate',icon('x'),'cancel','取消听写').replace('<button','<button hidden')+
+  btn('dictate',icon('circle-fill'),'record','开始听写')+'</div>'+btn(act,confirm,'link')+'</form>'
+}
+function sizeField(field){
+ field.style.height='auto'
+ field.style.height=field.scrollHeight+'px'
+}
+new ResizeObserver(()=>{
+ for(const field of app.querySelectorAll('.editor textarea'))sizeField(field)
+ // Folding or turning the phone while writing: the field stays in sight.
+ const field=document.activeElement
+ if(field?.matches('.editor textarea'))field.scrollIntoView({block:'nearest'})
+}).observe(workspace)
+function putText(field,text){
+ const key=field.closest('form').dataset.field
+ if(key==='other'){
+  const q=question();q.custom=text
+  if(text.trim()&&text.trim()!==q.saved?.text)unsent.set(q.key,text);else unsent.delete(q.key)
+ }
+ else if(key==='edit')v.pad.editing.text=text
+ else{
+  v.pad.note=text
+  labelSend()
+ }
+ if(field.value!==text)field.value=text
+ sizeField(field)
+ if(capture?.field===field)field.scrollTop=field.scrollHeight
+}
+function micUI(form,on){
+ const b=form.querySelector('.record')
+ if(on)b.parentNode.style.setProperty('--at',b.offsetTop+'px')
+ b.classList.toggle('stop',on)
+ b.innerHTML=icon(on?'stop-fill':'circle-fill')
+ b.setAttribute('aria-label',on?'停止听写':'开始听写')
+ b.dataset.act=on?'stopDictate':'dictate'
+ form.querySelector('.cancel').hidden=form.querySelector('.sound').hidden=!on
+ form.querySelector('.link').disabled=on
+ sizeField(form.querySelector('textarea'))                                         // it has more or less room now
+}
+function level(session,value){
+ if(capture!==session||reduced())return
+ const n=Math.max(0,Math.min(1,Number(value)||0))
+ if(session.field){
+  session.heard.push([performance.now(),n]);if(session.heard.length>40)session.heard.shift()
+ }else{
+  session.levels.push(n);session.levels.shift()
+  app.querySelectorAll('.meter i').forEach((el,i)=>el.style.transform='scaleY('+(.14+.86*session.levels[i])+')')
+ }
+}
+// Their voice as a wave under the words: each bar stays where it is, and what was just heard runs from the middle to both ends.
+function wave(session){
+ const c=session.field.closest('form').querySelector('.sound'),w=c.clientWidth,h=c.clientHeight,x=c.getContext('2d'),dpr=Math.min(3,devicePixelRatio||1),n=Math.floor((w+3)/6),mid=(n-1)/2
+ c.width=w*dpr;c.height=h*dpr;x.scale(dpr,dpr);x.fillStyle=getComputedStyle(c).color
+ const loud=at=>{                                        // between two measurements, a tenth of a second apart, it glides
+  const l=session.heard;let i=l.length-1
+  while(i>0&&l[i][0]>at)i--
+  const a=l[i],b=l[i+1]
+  if(!a||a[0]>at)return 0
+  return b?a[1]+(b[1]-a[1])*(at-a[0])/(b[0]-a[0]):a[1]*Math.max(0,1-(at-a[0])/400)
+ }
+ const draw=()=>{
+  if(capture!==session||!c.isConnected)return
+  const now=performance.now()-110
+  x.clearRect(0,0,w,h)
+  for(let i=0;i<n;i++){
+   const far=Math.abs(i-mid)/(mid||1),v=loud(now-far*700)**.6*(1-.75*far*far)*(.5+.5*Math.abs(Math.sin(i*2.4))),high=3+(h-3)*v
+   x.beginPath();x.roundRect((w-n*6+3)/2+i*6,(h-high)/2,3,high,1.5);x.fill()
+  }
+  if(!reduced())requestAnimationFrame(draw)
+ }
+ draw()
+}
+// The microphone gives nothing at all: that has to be said while they speak, not after it.
+function deaf(session,on){
+ if(capture!==session)return
+ const page=session.field?.closest('form')||app.querySelector('footer')
+ page?.querySelector('.deaf')?.remove()
+ page?.classList.toggle('mute',on)
+ if(on)(session.field?page.querySelector('.box'):page.querySelector('.capture'))?.insertAdjacentHTML(session.field?'afterend':'beforeend','<span class="deaf" role="alert">麦克风没有声音</span>')
+}
+function dictate(form){
+ if(capture||audioClosing())return
+ const field=form.querySelector('textarea'),page=v
+ delete page.problem;$('.alert')?.remove()
+ const s=capture={field,original:field.value,heard:[]}
+ const fill=text=>{
+  if(capture!==s||s.manual||!field.isConnected)return
+  putText(field,s.original+text)
+ }
+ micUI(form,true)
+ field.blur()
+ wave(s)
+ s.open=Promise.resolve().then(()=>backend.dictate(fill,n=>level(s,n),on=>deaf(s,on)))
+ s.open.catch(err=>{
+  if(capture!==s||s.closing)return
+  capture=null
+  if(page===v)trouble(err,'听写启动失败',()=>dictate($('form.'+form.dataset.field)))
+ })
+}
+async function releaseCapture(cancel=false){
+ const s=capture
+ if(!s)return
+ if(s.closing)return s.closing
+ s.closing=(async()=>{
+  let handle
+  try{
+   handle=await s.open
+   if(s.field){
+    if(cancel)await handle.cancel()
+    else{
+     const final=await handle.stop()
+     if(!s.manual&&final!=null)putText(s.field,s.original+final)
+    }
+    if(cancel&&!s.manual)putText(s.field,s.original)
+    micUI(s.field.closest('form'),false)
+   }else await handle.discard()
+  }catch(e){
+   if(handle){s.closing=null;throw e}
+  }
+  if(capture===s)capture=null
+ })()
+ return s.closing
+}
+app.oninput=e=>{
+ const field=e.target
+ if(!field.matches('.editor textarea'))return
+ if(capture?.field===field){
+  // Typing wins over a late partial result, even while microphone permission is pending.
+  capture.manual=true
+  releaseCapture(true).catch(err=>captureError(err,true))
+ }
+ field.closest('form').classList.remove('spoken')
+ putText(field,field.value)
+}
+app.onkeydown=e=>{
+ if(e.key==='Escape'&&!e.isComposing&&!capture&&!pending&&e.target.matches('.edit textarea')&&untouched()){e.preventDefault();v.scroll=mainScroll();render();return}
+ if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&e.target.matches('.editor textarea')){
+  e.preventDefault()
+  e.target.closest('form').querySelector('.link').click()
+ }
+}
+function captureError(err,cancel){
+ const problem={text:message(err,cancel?'没能取消录音':'没能停止录音'),again:()=>endVoice(cancel)}
+ v.problem=problem
+ $('.alert')?.remove()
+ $('footer').insertAdjacentHTML('beforebegin',warning())
+}
+async function endVoice(cancel){
+ if(!capture)return
+ if(!capture.field&&!cancel){
+  const s=capture
+  if(!s.handle)return
+  v.heard=together(v.heard,speaking())
+  capture=null
+  clearInterval(clockTimer)
+  $('[data-act=stop]').disabled=true
+  await submitRecording({doc:v.doc,handle:s.handle})
+  return
+ }
+ const {field,original}=capture
+ try{
+  await releaseCapture(cancel)
+  delete v.problem;$('.alert')?.remove()
+  if(!field){clearInterval(clockTimer);delete v.recording;show()}
+  else if(cancel||!keepSpoken(field,original))guard()
+ }catch(err){captureError(err,cancel)}
+}
+
+// What was said stays in the field like typed words, and only 确定 sends it. Where 「发送」 still follows,
+// stopping adds it to what is checked there. Silence takes nothing.
+function keepSpoken(field,original){
+ if(!field.isConnected)return false
+ const form=field.closest('form')
+ if(v.page!=='check'){form.scrollIntoView({block:'nearest'});return false}
+ if(!field.value.trim()||field.value===original)return false
+ form.classList.add('spoken')
+ form.querySelector('.link').click()
+ return true
+}
+
+function recorder(action='talk'){
+ const stop=action==='stop'
+ return btn(action,icon(stop?'stop-fill':'circle-fill'),'record'+(stop?' stop':''),stop?'停止录音':'开始录音')
+}
+function reportControls(){
+ const d=v.doc
+ if(v.recording)return footer('<div class="capture">'+circle('discard','trash','丢弃录音')+'<time>00:00</time><div class="meter" aria-hidden="true">'+('<i></i>'.repeat(15))+'</div></div>'+recorder('stop'))
+ if(v.reference)return footer(primary('back','返回'))
+ if(v.moving)return footer('<span class="carried">'+v.moving.map(id=>copy(drafts.get(d.id).rows.find(x=>x.id===id)?.text||'')).join('<br>')+'</span>')
+ if(d.stage)return footer((d.stage==='working'?thinking(true):'')+primary('check','发送')+recorder())             // a stop is a pause: they talk on, or send
+ if(v.product)return (v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+footer(btn('share',icon('export')+'分享','secondary')+recorder())
+ return footer((d.approve?'<span id="subject">'+esc(d.approve)+'</span>':'')+btn('approve',d.approve?'批准':'没有意见','primary','',d.approve?'subject':'')+recorder())
+}
+// Keep the sandbox mounted while recording. Moving an iframe resets its scroll.
+function openReport(doc,options={}){
+ go({page:'doc',reviews:v.reviews,doc,...options})
+}
+// What was said about a report waits on its own page until it is sent.
+const openDoc=doc=>doc.stage&&doc.stage!=='working'?go(checking(doc)):openReport(doc)
+const writing=()=>v.page==='doc'&&v.doc.stage==='working'&&!v.reference&&!v.recording
+const checking=doc=>({page:'check',reviews:true,doc,pad:getPad(drafts,doc.id)})
+function toCheck(d,fetched=false){
+ delete v.recording
+ const under=stack.at(-1)
+ if(under?.page==='check'&&under.doc.id===d.id){under.doc=d;under.fetched=fetched;back();return}
+ v={...checking(d),fetched};show()
+}
+async function fetchReport(page){
+ const d=page.doc, ticket=++page.read,gone=()=>{if(page===v&&ticket===page.read)return false;if(ticket===page.read)delete page.read;return true}      // who comes back to a page they left too early has it asked for again
+ try{
+  const there=!page.letter||!backend.has||await backend.has(d.id).catch(()=>true)           // without a connection nothing is known, and that is said where the report itself is asked for
+  if(gone())return
+  if(!there){delete page.doc;v.scroll=mainScroll();render();return}                       // what is from long ago may have lost its report: then the words stand alone
+  page.there=true
+  if(page.letter&&!wide.matches){delete page.read;return}
+  const address=await backend.report(d.id)
+  if(gone())return
+  const frame=document.createElement('iframe')
+  frame.className='paper';frame.title=d.title;frame.referrerPolicy='no-referrer'
+  const content=String(address).trim()
+  if(content.startsWith('<')){
+   frame.setAttribute('sandbox','')
+   const csp='<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:; font-src data:; base-uri \'none\'; form-action \'none\'">'
+   frame.srcdoc=/^<!doctype html>\s*<html[^>]*>\s*<head>/i.test(content)?content.replace(/<head>/i,'<head>'+csp):csp+content
+  }else{
+   const url=new URL(content,document.baseURI)
+   if(!content||url.origin!==new URL(SERVICE||document.baseURI).origin||!/^https?:$/.test(url.protocol))throw new Error('报告地址不可用')
+   // The report endpoint supplies its own no-network CSP and sandboxed reading probe.
+   frame.setAttribute('sandbox','allow-scripts')
+   frame.src=url.href
+  }
+  const paper={frame,address:content,added:d.added}
+  paper.whole=new Promise(done=>frame.onload=()=>{paper.ready=true;done();if(v.problem?.half){delete v.problem;v.scroll=mainScroll();render()}showMarks()})
+  papers.set(d.id,paper)
+  setTimeout(()=>{if(!paper.ready&&papers.get(d.id)===paper)half(d)},8000)
+  for(const a of artifacts.concat(past.entries))if(a.id===d.id)a.unread=false
+  frame.hidden=true
+  workspace.append(frame)
+  if(beside())besideReport()                                 // the words stay as they are: somebody may be writing there
+  else render()
+ }catch(e){
+  if(page===v&&ticket===page.read)trouble(e,'报告加载失败',()=>{delete v.problem;delete v.read;render()})
+ }
+}
+// A connection that breaks while the report comes says nothing at all, in no browser: only a report that is whole says so. Half of one looked like all of it (2026-12-25).
+function half(d){
+ if(v.doc?.id!==d.id||v.page!=='doc')return anew(d)
+ if(!capture&&!pending){v.problem={text:'报告没加载完',again:()=>anew(d),half:true};v.scroll=mainScroll();render()}
+}
+function anew(d){
+ papers.get(d.id)?.frame.remove();papers.delete(d.id)
+ if(v.doc?.id!==d.id)return
+ if(v.problem?.half)delete v.problem
+ delete v.read;v.scroll=mainScroll();render()
+}
+async function share(){
+ const page=v,d=page.doc,p= papers.get(d.id)
+ let text,html
+ try{
+  const file=await backend.file(d)
+  if(navigator.canShare?.({files:[file]})){await navigator.share({files:[file]});return}
+  html=await file.text()
+ }catch(err){
+  if(err.name==='AbortError'||page!==v)return
+  page.shared=message(err,'分享失败');render();return
+ }
+ {
+  const template=document.createElement('template')
+  template.innerHTML=html
+  template.content.querySelectorAll('style,script,title,meta').forEach(el=>el.remove())
+  text=[...template.content.querySelectorAll('h1,h2,h3,p,tr')].map(el=>el.matches('tr')?[...el.cells].map(c=>c.textContent).join('　'):el.textContent).join('\n')||template.content.textContent
+ }
+ try{
+  if(navigator.share){await navigator.share({title:d.title,text});return}
+  await navigator.clipboard.writeText(text)
+  page.shared='已复制全文'
+ }catch(err){
+  if(err.name==='AbortError'||page!==v)return
+  const node=document.createElement('div')
+  node.className='copyText';node.textContent=text
+  page.shared='长按复制全文'
+  $('.copyText')?.remove();$('footer').before(node)
+  const range=document.createRange()
+  range.selectNodeContents(node);getSelection().removeAllRanges();getSelection().addRange(range)
+  if(document.execCommand('copy')){page.shared='已复制全文';node.remove()}
+  else return
+ }
+ if(page===v)render()
+}
+// Another recording can begin once the microphone of the one before has closed, also over the same report: on a weak line its sound may take minutes to leave.
+function audioClosing(){return [...stops.values()].some(job=>job.closing)}
+// The parts of the report that something was said about are circled, there and above the words here. marked: them, in the order in which the report was asked for them.
+let marked=[],round=0
+function showMarks(){
+ const paper=v.doc&&papers.get(v.doc.id)
+ if(!paper?.ready||paper.frame.hidden)return
+ const was=JSON.stringify(marked.map(x=>x.ref))
+ marked=together((v.said||(v.letter?rows():(v.doc.stage||v.recording)&&drafts.get(v.doc.id)?.rows)||[]).filter(x=>x.place).map(x=>({ref:blockOf(x),texts:[x.text]})),v.heard,v.recording?speaking():[])
+ if(!v.recording||was!==JSON.stringify(marked.map(x=>x.ref)))paper.frame.contentWindow.postMessage({talk:'marks',ids:marked.map(x=>x.ref),at:v.at,round:++round},'*')
+ delete v.at
+ soon()
+}
+// While they speak: the blocks with words, and those they have just spoken at, whose words are on their way. A noise without words leaves nothing.
+const WORDS=6000,spokenAt=(s,id)=>s.rows.filter(x=>x.id===id).reduce((n,x)=>n+x.text.length,0)
+function speaking(){
+ const s=capture,all=new Map
+ if(!s?.rows)return []
+ for(const [id,x] of s.waits)if(x.since&&(spokenAt(s,id)>x.had||performance.now()-x.since>WORDS))s.waits.delete(id)
+ for(const x of s.rows)all.has(x.id)?all.get(x.id).push(x.text):all.set(x.id,[x.text])
+ for(const id of s.waits.keys())if(!all.has(id))all.set(id,[])
+ return [...all].map(([ref,texts])=>({ref,texts}))
+}
+// One circle for a block: what was said before the pause stays marked while they talk on. heard: what has no written words yet.
+function together(...parts){
+ const all=new Map
+ for(const {ref,texts} of parts.flatMap(x=>x||[])){const k=JSON.stringify(ref);all.has(k)?all.get(k).texts.push(...texts):all.set(k,{ref,texts:[...texts]})}
+ return [...all.values()]
+}
+// The frame holds at a block, or lets go of it.
+function holds(id,left){
+ const s=capture
+ if(!v.recording||!s?.waits||id===left)return
+ if(left&&s.waits.has(left)){
+  if(id)s.waits.delete(left)                              // a tap took their words along
+  else{s.waits.get(left).since=performance.now();setTimeout(()=>capture===s&&showMarks(),WORDS+50)}
+ }
+ if(id)s.waits.set(id,{had:spokenAt(s,id),since:0})
+ showMarks()
+}
+// The name of a block, or what finds it in the report: a letter keeps only that.
+const blockOf=x=>x.block||{path:x.path,text:x.place}
+// What stands over a report is drawn in a layer of its own, outside of it: the report stays letter by letter as it was sent.
+// The layer lies on its frame, takes no touch, and goes with what the report says about where its blocks are.
+const over=document.createElement('div'),layer=over.appendChild(document.createElement('div'))
+over.className='over';over.setAttribute('aria-hidden','true')
+let covered=null,spot=null,open=null
+const lying=new ResizeObserver(()=>cover())
+function cover(){
+ const frame=workspace.querySelector('.paper:not([hidden])')
+ if(frame!==covered){lying.disconnect();if(frame)lying.observe(frame);covered=frame;spot=stood=open=null;over.replaceChildren(layer);layer.replaceChildren()}
+ over.hidden=!frame
+ if(!frame)return
+ if(over.parentElement!==workspace)workspace.append(over)
+ for(const [k,x] of [['left',frame.offsetLeft],['top',frame.offsetTop],['width',frame.offsetWidth],['height',frame.offsetHeight]])over.style[k]=x+'px'
+ soon()
+}
+const put=(e,[x,y,w,h])=>Object.assign(e.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'})
+// The report is a stranger, and what it says is drawn on a page of ours: numbers only, and no more than anybody could see.
+const MOST=400,box=b=>Array.isArray(b)&&b.length===4&&b.every(Number.isFinite)?b:null
+const piece=cls=>layer.querySelector('.'+cls)||Object.assign(layer.appendChild(document.createElement('i')),{className:cls})
+const block=b=>Array.isArray(b)&&typeof b[0]==='string'?{id:b[0],at:box(b[1]),row:b[2]===true}:null
+// Everything over a report is drawn here, once for each picture. lag: by how much its clock and the way to us differ from ours, at best. speed: pixels in a millisecond.
+let drawing=0,stood=null,lag=0,speed=0,went=[]
+// Of the last five steps, so that the frame does not shake; of the last two where those are much faster or slower. One step without a move is a picture it missed, two are a stop.
+function pace(){
+ const [last,...past]=went.toReversed(),over=n=>{const e=past[Math.min(n,past.length)-1];return (last.y-e.y)/(last.frame-e.frame)}
+ if(!past.length||past.length>1&&last.y===past[0].y&&last.y===past[1].y)return 0
+ const long=over(5),short=over(2)
+ return Math.abs(long-short)<=Math.max(Math.abs(long),Math.abs(short))/2?long:short
+}
+const soon=()=>{drawing||=requestAnimationFrame(draw)}
+backend.onwhere=(frame,at,m)=>{
+ if(frame!==covered||!Number.isFinite(m.frame)||!Number.isFinite(m.y))return
+ const past=spot,gone=past?m.frame-past.frame:-1,late=performance.now()-m.frame
+ spot={y:m.y,frame:m.frame,aim:block(m.aim),live:m.live===true,now:box(m.now),round:m.round,said:(Array.isArray(m.said)?m.said:[]).slice(0,MOST).filter(x=>Array.isArray(x)&&box(x[0])&&Array.isArray(x[2])).map(([at,row,of])=>({at,row:row===true,of:of.slice(0,MOST).filter(i=>marked[i])}))}
+ const held=x=>x?.live&&x.aim?.id||null
+ holds(held(spot),held(past))
+ lag=gone<0?late:Math.min(lag,late)
+ if(gone<0||gone>60)went=[]
+ if(gone)went=[...went.slice(-5),spot]
+ speed=pace()
+ soon()
+}
+function draw(now){
+ drawing=0
+ if(!spot)return
+ // The report scrolls on while it says where it was. So the layer goes on as fast, for as long as that takes, and stands exactly once it rests.
+ const age=now-spot.frame-lag,on=speed&&age<60?-speed*Math.max(0,Math.min(60,age+LEAD)):0
+ layer.style.transform=on?'translateY('+Math.max(-200,Math.min(200,on))+'px)':''
+ if(spot!==stood?.spot||marked!==stood.marked){
+  if(spot.round===round)encircle()
+  if(spot.now)put(piece('now'),spot.now)                 // the place that was asked for: the report names it for a moment
+  else layer.querySelector('.now')?.remove()
+ }
+ const gliding=frameOn(now)
+ if(on||gliding)soon()
+}
+// The frame glides from one block to the next, from where it is just now. stood: the block it goes to, and where it came from, in the page.
+const LEAD=17,GLIDE=150
+function frameOn(now){
+ const a=spot.aim,y=spot.y
+ if(!a?.at){layer.querySelector('.aim')?.remove();stood={spot,marked};return false}
+ const e=piece('aim')
+ let {id,from,since,shown}=stood||{}
+ if(id!==a.id){from=shown&&!reduced()?shown:null;since=now;id=a.id}
+ const left=from?(1-Math.min(1,Math.max(0,now-since)/GLIDE))**3:0
+ const at=left?a.at.map((x,i)=>x+(from[i]-(i===1?y:0)-x)*left):a.at
+ e.classList.toggle('line',a.row);e.classList.toggle('held',spot.live);put(e,at)
+ stood={spot,marked,id,from:left?from:null,since,shown:at.map((x,i)=>i===1?x+y:x)}
+ return left>0
+}
+backend.ontap=(frame,m,to)=>{
+ if(frame===covered)reveal(null)
+ if(frame===covered&&v.moving&&to&&!m.works)moveTo(to)          // what opens or leads on in the report does that, and moves nothing
+ if(frame!==covered||!Number.isFinite(m.x)||!Number.isFinite(m.y)||layer.querySelectorAll('.tap').length>=20)return
+ const e=Object.assign(layer.appendChild(document.createElement('i')),{className:'tap'})
+ e.style.left=m.x+'px';e.style.top=m.y+'px';setTimeout(()=>e.remove(),1300)
+}
+// A circle around each block, and a pin on its upper right corner: the moving figure while they speak there, with a word that changes, and until the words have come; then a sign that something was said.
+const PIN=26
+function encircle(){
+ const had=new Map([...layer.querySelectorAll('.about')].map(e=>[e.dataset.of,e])),W=over.clientWidth,H=over.clientHeight,s=v.recording&&capture
+ for(const {at,row,of} of spot.said){
+  if(!of.length)continue
+  const refs=of.map(i=>marked[i].ref),key=JSON.stringify(refs[0]),edge=row?1:6
+  let e=had.get(key),pin=e?.pin
+  if(!e){
+   e=layer.insertBefore(Object.assign(document.createElement('i'),{className:'about'}),layer.firstChild);e.dataset.of=key
+   pin=e.pin=layer.appendChild(document.createElement('button'));pin.type='button';pin.tabIndex=-1;pin.className='pin';pin.dataset.of=key
+   const word=verbs[Math.floor(Math.random()*verbs.length)]
+   pin.innerHTML='<b>'+mark+icon('chat-fill')+'</b><span class="verb"><span>'+word+'</span><i class="shine" data-word="'+word+'"></i></span>'
+  }
+  had.delete(key)
+  put(e,at);e.classList.toggle('line',row)
+  pin.texts=of.flatMap(i=>marked[i].texts)
+  const now=s?.waits&&refs.map(id=>s.waits.get(id)).find(Boolean)
+  pin.classList.toggle('busy',!!now);pin.classList.toggle('speaks',!!now&&!now.since)
+  // It stands on the line, not on the words. Of a block that is higher than the screen it stays in sight.
+  const top=at[1]-edge-PIN+6,low=at[1]+at[3]+edge-PIN+6
+  pin.under=at[1]+at[3]+edge+6
+  pin.style.right=Math.max(8,Math.min(W-PIN-8,W-at[0]-at[2]-edge-PIN/2))+'px'
+  pin.style.top=(top<8?Math.min(8,Math.max(top,low)):top)+'px'
+ }
+ for(const e of had.values()){if(open===e.dataset.of)open=null;e.pin.remove();e.remove()}
+ note(W,H)
+}
+// What was said there, while the mouse is on the pin, or after a tap on it.
+function note(W=over.clientWidth,H=over.clientHeight){
+ const pin=open&&[...layer.querySelectorAll('.pin')].find(e=>e.dataset.of===open),old=layer.querySelector('.note')
+ if(!pin?.texts.length){old?.remove();return}
+ const e=old||layer.appendChild(Object.assign(document.createElement('div'),{className:'note'})),said=JSON.stringify([open,pin.texts])
+ if(e.said!==said){e.said=said;e.replaceChildren(...pin.texts.map(t=>Object.assign(document.createElement('p'),{textContent:t})));e.size=[e.offsetWidth,e.offsetHeight]}
+ // Under the block, so that both can be read; above the pin where there is no room.
+ const [w,h]=e.size,top=parseFloat(pin.style.top),under=pin.under+h<=H-8?pin.under:top-6-h>=8?top-6-h:Math.max(8,Math.min(H-h-8,top+PIN+6))
+ e.style.right=Math.max(8,Math.min(W-w-8,parseFloat(pin.style.right)))+'px'
+ e.style.top=under+'px'
+}
+const reveal=key=>{if(open!==key){open=key;note()}}
+over.addEventListener('pointerover',e=>{const pin=e.pointerType==='mouse'&&e.target.closest('.pin');if(pin)reveal(pin.dataset.of)})
+over.addEventListener('pointerout',e=>{if(e.pointerType==='mouse')reveal(null)})
+over.addEventListener('pointerup',e=>{const pin=e.pointerType!=='mouse'&&e.target.closest('.pin');if(pin)reveal(open===pin.dataset.of?null:pin.dataset.of)})
+// For the report the mouse is still there.
+const mouseOver=(e,wheel)=>{const r=covered.getBoundingClientRect();covered.contentWindow.postMessage({talk:'mouse',x:e.clientX-r.left,y:e.clientY-r.top,wheel},'*')}
+over.addEventListener('pointermove',e=>{if(e.pointerType==='mouse')mouseOver(e)})
+over.addEventListener('wheel',e=>{if(!e.ctrlKey)mouseOver(e,[e.deltaX,e.deltaY])},{passive:true})
+// On a wide screen the report stands beside what was said about it, also when that was sent long ago.
+const beside=()=>v.page==='check'||v.page==='letter'&&!!v.doc
+function besideReport(){
+ if(!beside())return
+ const paper=papers.get(v.doc.id)
+ if(paper){paper.frame.hidden=!wide.matches;showMarks();cover()}
+ else if(v.read===undefined&&(wide.matches||v.letter&&!v.there)){v.read=0;fetchReport(v)}
+}
+function setMicAvailability(){
+ const closing=audioClosing()
+ for(const b of app.querySelectorAll('.record:not(.stop)'))b.disabled=closing
+}
+// A stop is a pause: the report stays where it is, and they talk on or send. The last piece of sound may still be on its way.
+async function submitRecording(job){
+ const d=job.doc,before=stops.get(d.id)
+ if(before&&before!==job){                               // one that has not left yet goes along: the report is ready to be sent when all of it is there
+  const was=before.handle,now=job.handle,going=before.going
+  let left=false
+  job.handle={close:()=>now.close?.(),stop:async()=>{if(!left){await(going?going.catch(()=>was.stop()):was.stop());left=true}await now.stop()},discard:async()=>{await was.discard();await now.discard()}}
+ }
+ delete d.silent
+ const sent=handOver(job)
+ if(v.page==='doc'){delete v.recording;delete v.problem;v.fetched=false;show()}
+ else toCheck(d)
+ await sent
+ setMicAvailability()
+ if(v.page==='doc'&&v.doc.id===d.id&&!v.reference&&!v.recording){if(job.error)unwritten(job.error);else{renderLibrary();scheduleRead()}return}
+ if(!busy&&!pending&&!capture&&(v.page==='home'||v.doc?.id===d.id)){v.scroll=mainScroll();render()}
+ else renderLibrary()
+}
+// The sound leaves on its own, whatever is on the screen.
+async function handOver(job){
+ const d=job.doc
+ delete job.error;d.stage='working';job.closing=true
+ stops.set(d.id,job)
+ if(!docs.some(x=>x.id===d.id))docs.push(d)
+ const last=()=>stops.get(d.id)===job
+ try{await job.handle.close?.();job.closing=false;setMicAvailability();await(job.going=job.handle.stop());if(last())stops.delete(d.id)}
+ catch(err){if(last()){job.error=message(err,'录音保存失败');d.stage='failed'}}
+ finally{job.closing=false}
+}
+function unwritten(text){v.problem={text,again:writeAgain};v.scroll=mainScroll();render()}
+function writeAgain(){
+ const d=v.doc,job=stops.get(d.id)
+ if(job)return submitRecording(job)
+ return write(()=>backend.retry(d.id),'重试失败',()=>{d.stage='working';v.fetched=false;render()})
+}
+// Tried again by itself when the network is back.
+addEventListener('online',()=>{for(const job of stops.values())if(job.error)void handOver(job).then(()=>{setMicAvailability();if(!capture&&!busy&&!pending&&v.doc?.id===job.doc.id){if(!job.error)delete v.problem;v.scroll=mainScroll();render()}else renderLibrary()})})
+backend.leaving=id=>stops.has(id)
+backend.onshort=id=>short.add(id)                         // a recording that a page from before could not keep whole
+function record(){
+ if(capture||audioClosing())return
+ const page=v,paper=papers.get(page.doc.id)
+ if(paper&&!paper.ready){                                // what is said over half a report has no place in it
+  if(page.awaits)return
+  page.awaits=true
+  Promise.race([paper.whole,new Promise(done=>setTimeout(done,1500))]).then(()=>{delete page.awaits;if(v===page&&!capture)paper.ready?record():half(page.doc)})
+  return
+ }
+ const s=capture={levels:Array(15).fill(0),rows:[],waits:new Map}
+ page.recording=true;delete page.problem
+ offer(null)
+ show()
+ s.open=Promise.resolve().then(()=>backend.record(page.doc.id,n=>level(s,n),rows=>{if(capture===s){s.rows=rows;showMarks()}},on=>deaf(s,on)))
+ $('[data-act=stop]').disabled=true
+ s.open.then(handle=>{
+  if(capture===s){
+   s.handle=handle;s.began=Date.now()
+   $('[data-act=stop]').disabled=false
+   runClock(s)
+  }
+ },err=>{
+  if(capture!==s)return
+  capture=null;delete page.recording
+  if(v===page)trouble(err,'录音启动失败',record)
+ })
+}
+function runClock(s){
+ clearInterval(clockTimer)
+ const tick=()=>{
+  if(capture!==s||!$('time')){clearInterval(clockTimer);return}
+  const t=Math.floor((Date.now()-s.began)/1000)
+  $('time').textContent=[Math.floor(t/60),t%60].map(x=>String(x).padStart(2,'0')).join(':')
+ }
+ tick();clockTimer=setInterval(tick,1000)
+}
+
+const approvalMark='<span class="approval" role="img" aria-label="批准">'+icon('shield-check-fill')+'</span>'
+
+// What was talked about, as it looked then. Without a picture its words stand there.
+const about=()=>v.letter?v.letter.todo:v.doc.id
+// How large each picture was, on this device: when it is drawn anew, nothing moves under the finger.
+const sizes=(()=>{try{return new Map(JSON.parse(localStorage.shots||'[]'))}catch{return new Map}})()
+function room(x,p){
+ const key=[about(),x.path,x.place.length].join(' '),had=sizes.get(key)
+ if(!p)return had
+ const now=[p.w,p.h,p.whole?1:0]
+ if(String(had)!==String(now)){sizes.delete(key);sizes.set(key,now);while(sizes.size>300)sizes.delete(sizes.keys().next().value);try{localStorage.shots=JSON.stringify([...sizes])}catch{}}
+}
+function shot(x){
+ const p=backend.clip?.(about(),x),had=room(x,p)
+ if(had)return '<span class="shot'+(had[2]?' whole':'')+'" style="--w:'+had[0]+'px;--h:'+had[1]+'px"><span>'+copy(x.place)+'</span></span>'
+ return p?'<span class="shot'+(p.whole?' whole':'')+'" style="--w:'+p.w+'px;--h:'+p.h+'px"><img src="'+p.url+'" alt="'+esc(x.place)+'"></span>':'<span>'+copy(x.place)+'</span>'
+}
+async function drawShots(){
+ const page=v,todo=about(),of=rows().filter(x=>x.place)
+ if(!todo||v.letter&&!v.doc||!of.length||!backend.draw||!await backend.draw(todo,of)||v!==page)return
+ const high=()=>$('main>:last-child').getBoundingClientRect().bottom,was=high()
+ for(const b of app.querySelectorAll('.place')){const x=rows()[b.dataset.act.split(':')[1]];if(x?.place)b.innerHTML=shot(x)}
+ if(high()!==was)guard(400)                              // the first time here: a tap that was on its way would meet something else
+}
+function row(x,i){
+ const editing=v.pad.editing?.id===x.id, ask=x.ask?'<span class="returned">'+copy(x.ask)+(x.answer?' <b>'+copy(x.answer)+'</b>':'')+'</span>':''
+ const text=copy(x.about||'')+(x.about?' ':'')+(x.more?moreContext:copy(x.text)+ask), mark=x.approve?approvalMark:''
+ const place=x.place&&(rows()[i-1]?.place!==x.place||rows()[i-1].path!==x.path)?v.letter&&!v.doc?'<span class="place">'+shot(x)+'</span>':btn('place:'+i,shot(x),'place'+(v.moving?.includes(x.id)?' moving':''),'看原文'):''
+ if(!(v.letter?v.letter.editable&&!unread():v.doc.stage==='ready'))return '<div class="answer'+(x.place?' shown':'')+'">'+mark+'<div class="said">'+place+'<div class="text"><span>'+text+'</span></div></div></div>'
+ return '<div class="answer'+(x.place?' shown':'')+'" data-line="'+i+'">'+mark+'<div class="said">'+place+(editing?(x.ask?'<div class="text"><span>'+text+'</span></div>':'')+editor('edit',v.pad.editing.text,'','确定'):btn('edit:'+i,'<span>'+text+'</span>','text'))+'</div>'+btn('delete:'+i,icon('trash'),'trash',v.letter?'收回':'删除')+'</div>'
+}
+
+// A questionnaire that was answered stands there as it was asked. unread: its questions are not here yet.
+const unread=()=>v.letter?.kind==='answers'&&v.letter.todo&&!asked.has(v.letter.todo)
+async function fetchQuestions(page){
+ const id=page.letter.todo
+ page.fetching=true
+ try{asked.set(id,await backend.questions(id));if(page===v)render()}
+ catch(e){if(page===v)trouble(e,'问卷没取到',()=>{delete v.problem;render()})}
+ finally{delete page.fetching}
+}
+function answered(x,i){
+ const q=asked.get(v.letter.todo)?.find(q=>q.id===x.id)
+ if(!q)return row(x,i)
+ const other=v.again?.id===x.id?v.again.answer:null
+ return '<div class="split asked"><div><div class="askedTitle"><h2>'+copy(q.text)+'</h2>'+(x.taken?'':btn('delete:'+i,icon('trash'),'trash','收回'))+'</div>'+(q.why?'<p class="why">'+copy(q.why)+'</p>':'')+'</div>'+
+  choices(q,other||{choice:x.choice,more:x.more,text:words(x)},v.pad.editing?.id===x.id&&editor('edit',v.pad.editing.text,'其他','确定'),i,other?' chosen':'')+'</div>'
+}
+// It is not told yet: what is changed now leaves no trace.
+const waits=l=>[l,...past.entries.filter(x=>x.id===l.id)].some(x=>Date.parse(x.left)>Date.now())
+// What the agent was told is only overwritten after a question.
+function again(x,answer){
+ const state=v.pad,e=state.editing,q=asked.get(v.letter.todo).find(q=>q.id===x.id),left=state.left??=new Map()
+ if(e?.id===x.id){if(e.text.trim()&&e.text!==words(x))left.set(x.id,e.text);state.editing=null}
+ const same=answer.more?x.more:answer.text?answer.text===words(x):!x.more&&!words(x)&&choice(q,answer.choice)===choice(q,x.choice)
+ if(!same&&(x.taken||waits(v.letter)))return changeRow(x,x.taken?{...answer,empty:true}:answer)
+ if(!same)offer(null)
+ v.again=same?null:{id:x.id,answer,requests:[requestId(),requestId()]}
+ render();guard(400)                                     // longer than a double tap: the button may come up under the finger
+ $('.option.chosen')?.scrollIntoView({block:'nearest'})
+}
+
+// A row with a question is changed by answering it. Of an answer only what they wrote is words, not the option.
+const words=x=>x.ask?x.answer||'':x.choice!=null?x.text.slice(String(x.choice).length+1):x.text
+// A correction in which nothing was changed closes by itself. True: it did.
+function untouched(target){
+ const e=v.pad?.editing,x=e&&rows().find(x=>x.id===e.id)
+ if(!x||e.text!==words(x)||target?.closest('.edit.editor'))return false
+ v.pad.editing=null
+ return true
+}
+// The form an element stands in, also when the page was drawn anew under it.
+const sameForm=el=>{const form=el.closest('form');return form.isConnected?form:$('form.'+form.dataset.field)}
+function edit(i){
+ const x=rows()[i],state=v.pad,left=state.left??=new Map(),e=state.editing          // left: corrections that were begun and not sent
+ const was=e&&e.id!==x.id&&rows().find(r=>r.id===e.id)
+ if(was&&e.text.trim()&&e.text!==words(was))left.set(e.id,e.text)
+ state.editing={id:x.id,text:left.get(x.id)??words(x)};left.delete(x.id)
+ render()
+ const field=$('.edit textarea')
+ field.focus()
+ field.setSelectionRange(field.value.length,field.value.length)
+ field.scrollIntoView({block:'nearest'})
+}
+// What was stored is what the page shows. This also runs after a second try. open: the question stays there without an answer.
+function stored(state,x,text,open){
+ const at=state.rows.findIndex(r=>r.id===x.id)
+ if(text===null){state.rows.splice(at,1,...(open?[{id:x.id,text:'',choice:null,taken:true}]:[]));state.left?.delete(x.id)}
+ else if(at<0)state.rows.push({id:x.id,text})
+ else if(typeof text==='object'){state.rows[at]={...x,choice:text.choice??null,text:String(text.choice??text.text??''),more:!!text.more,taken:false};state.left?.delete(x.id)}
+ else state.rows[at]=x.ask&&v.page==='check'?{...x,answer:text}:{...x,text,more:false,approve:false}
+ if(state.editing?.id===x.id)state.editing=null
+ if(state.noteId===x.id){delete state.noteId;if(state.note.trim()===text)state.note=''}
+ return at
+}
+// text: the new words, the new answer to a question, or null to take the row back.
+function changeRow(x,text,change=requestId(),undo=requestId()){      // the same for every try, so that what came twice is done once
+ if(v.page==='check')return changeDraft(x,text)
+ const page=v,state=v.pad,letter=v.letter,before=state.rows.map(r=>({...r})),held=waits(letter)
+ const keep=()=>{for(const l of [...letters,...past.entries])if(l.id===letter.id)l.rows=state.rows.map(r=>({...r}))}         // the list shows it before it is read again
+ return write(()=>backend.correct(letter.todo,{[x.id]:text},change),'修改没发出',()=>{
+  stored(state,x,text,!held&&asked.get(letter.todo)?.some(q=>q.id===x.id));keep()         // held: nobody was told, so it is back in the list at once
+  if(v.again?.id===x.id)delete v.again
+  if(held){letter.left=new Date(Math.max(Date.parse(letter.left),Date.now()+60000)).toISOString();letter.gone=!state.rows.some(r=>!r.taken)}
+  sentStatus.textContent='已发送'
+  render()
+  offer(()=>backend.undo(letter.todo,undo,change),()=>{state.rows=before;letter.gone=false;keep();if(v===page)render()})        // the one change, not the ones before it
+ })
+}
+function commitEdit(){
+ const {id,text}=v.pad.editing,x=rows().find(x=>x.id===id),next=text.trim()
+ if(x&&next&&next!==words(x))return asked.get(v.letter?.todo)?.some(q=>q.id===id)?again(x,{text:next}):changeRow(x,next)
+ v.pad.editing=null;render()
+}
+// Before it is sent, a change is only kept. A deleted row can be taken back for a few seconds.
+const draftChange=(x,text)=>text===null?{gone:true}:x.ask?{answer:text}:{summary:text}
+function changeDraft(x,text){
+ const page=v,state=v.pad,id=v.doc.id
+ return write(()=>backend.edit(id,x.id,draftChange(x,text)),'修改没保存',()=>{
+  const at=stored(state,x,text)
+  page.scroll=mainScroll();render()
+  if(text===null)offer(()=>backend.edit(id,x.id,{gone:false}),()=>{if(!state.rows.some(r=>r.id===x.id))state.rows.splice(at,0,x);if(v.pad===state)render()})
+ })
+}
+// The picture of what they spoke about leads to the report, and there a tap on another part moves the words to it: those they correct just now, else all under that picture.
+function carried(i,mine){
+ const all=rows(),same=x=>x&&x.place===all[i].place&&x.path===all[i].path
+ let end=i
+ while(same(all[end+1]))end++
+ const of=all.slice(i,end+1).map(x=>x.id)
+ return of.includes(mine)?[mine]:of
+}
+function moveTo(to){
+ const page=v,d=v.doc,state=getPad(drafts,d.id),was=state.rows.filter(x=>v.moving.includes(x.id)).map(x=>({...x}))
+ if(!was.length||to.block===was[0].block)return
+ const now=was.map(x=>({...x,...to,from:x.path})),lay=all=>{for(const x of all){const r=state.rows.find(r=>r.id===x.id);if(r)Object.assign(r,{block:x.block,path:x.path,place:x.place,section:x.section})}}
+ return write(async()=>{
+  try{await backend.place(d.id,now)}
+  catch(err){
+   if(err.status!==409)throw err
+   state.rows=(await backend.draft(d.id)).items.map(asRow)
+   for(const x of now)x.from=state.rows.find(r=>r.id===x.id)?.path
+   throw new Error('在另一台设备上改过，看一下再换')
+  }
+ },'没换成',()=>{
+  lay(now);delete page.moving
+  if(page.page==='doc')back();else render()
+  offer(()=>backend.place(d.id,was.map(x=>({...x,from:to.path}))),()=>{lay(was);if(v.pad===state)render()})
+ })
+}
+const noteId=()=>'note-'+Date.now().toString(36)+'-'+(++changeNumber)
+const requestId=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('')
+// A note keeps its ID across retries.
+function addNote(){
+ const state=v.pad,text=state.note.trim()
+ if(!text)return
+ return changeRow({id:state.noteId??=noteId()},text)
+}
+function openLetter(letter){
+ const state=getPad(corrections,letter.editable&&letter.todo||letter.id)   // an earlier review of the same report has rows of its own
+ state.rows=letter.rows.map(r=>({...r}))
+ const was=state.rows.find(r=>r.id===state.editing?.id)
+ if(!was||state.editing.text===words(was))state.editing=null
+ go({page:'letter',letter,pad:state,doc:letter.kind==='review'&&letter.todo?{id:letter.todo,title:letter.title}:null})
+}
+const asRow=i=>({id:i.id,text:i.summary||i.quote,ask:i.ask,answer:i.answer,approve:i.kind==='approve'&&!i.ask,block:i.block_id,end:i.end,place:i.place,path:i.path,section:i.section})
+function checkPage(){
+ const d=v.doc,ready=d.stage==='ready'
+ return bar(d.title,btn('view','原文','link'))+'<main aria-label="核对意见"'+(d.stage==='working'&&!rows().length?' class="bare"':'')+'><div id="lines" aria-live="polite">'+rows().map(row).join('')+'</div>'+
+  (ready?editor('add',v.pad.note,'补充一句','添加'):d.stage==='working'?thinking():'')+'</main>'+warning()+
+  (d.stage==='failed'?'<div class="error" role="status">'+esc(stops.get(d.id)?.error||'没转成文字，录音还在')+'</div>'+footer(circle('drop','trash','丢弃录音')+primary('retryDraft','重试')+recorder('more')):
+   footer((ready&&v.fetched&&!rows().length?circle('drop','trash','丢弃录音'):'')+(ready?primary('send',''):'')+recorder('more')))
+}
+function labelSend(){
+ const b=$('[data-act=send]')
+ if(!b)return
+ b.textContent=rows().length||v.pad.note.trim()?'发送':'没有意见'
+ b.disabled=!v.fetched
+}
+const unheard=()=>({text:short.delete(v.doc?.id)?'有一段录音没存下来':'没听清',again:record})
+// Items appear while they are being written. They can be changed once all are there.
+async function readDraft(){
+ const page=v,d=page.doc
+ if(page.reading||pending||busy||stops.has(d.id)){scheduleRead();return}
+ page.reading=true
+ try{
+  const got=await backend.draft(d.id)
+  if(v!==page||pending||busy||capture)return
+  if(!got.stage){                                       // not a word was understood, or it was sent from another device
+   install(await backend.load())
+   if(v!==page)return
+   const left=docs.find(x=>x.id===d.id)
+   if(got.silent&&page.page==='doc'&&!stack.some(x=>x.page==='check')){                    // they stay where they are in the report
+    page.doc=left||{...d,stage:null};page.product=!left;page.problem=unheard();render();return
+   }
+   home(true)
+   if(got.silent)openReport(left||{...d,stage:null},{product:!left,problem:unheard()})
+   else if(left)openDoc(left)
+   return
+  }
+  if(page.page==='doc'){
+   if(page.misses){page.misses=0;if(page.problem){delete page.problem;render()}}
+   page.fetched=true
+   if(got.stage==='working')return
+   delete page.heard;getPad(drafts,d.id).rows=got.items.map(asRow);d.stage=got.stage;d.count=got.items.length
+   if(d.stage==='failed')unwritten('没转成文字，录音还在')
+   else{page.scroll=mainScroll();render()}
+   return
+  }
+  const had=new Set(rows().map(x=>x.id)),fresh=got.items.map(asRow),same=JSON.stringify(fresh)===JSON.stringify(rows()),stage=page.doc.stage,first=!page.fetched||!!page.misses
+  if(page.misses){page.misses=0;delete page.problem}
+  page.pad.rows=fresh;page.fetched=true;page.doc.stage=got.stage;page.doc.count=fresh.length
+  if(first||stage!==got.stage||!had.size&&fresh.length){page.scroll=mainScroll();render()}
+  else if(!same){$('#lines').innerHTML=fresh.map(row).join('');showMarks();void drawShots()}
+  if(!same&&!first&&!reduced())app.querySelectorAll('#lines>.answer').forEach((el,i)=>{
+   if(!had.has(fresh[i].id))el.animate([{opacity:0,transform:'translateY(7px)'},{opacity:1,transform:'none'}],{duration:180,easing:'cubic-bezier(.18,.6,.34,1)'})
+  })
+ }catch(err){
+  if(v!==page)return
+  page.misses=(page.misses||0)+1                        // one lost request is not worth a word; it goes on asking either way
+  if(!page.problem&&(page.misses>2||d.stage!=='working'))trouble(err,'意见加载失败',()=>{delete v.problem;render()})
+ }finally{page.reading=false;if(v===page)scheduleRead()}
+}
+// What is still in a field goes along.
+function sendDraft(){
+ const d=v.doc,state=v.pad
+ return write(async()=>{
+  const e=state.editing,x=e&&state.rows.find(r=>r.id===e.id),put=async(x,text)=>{await backend.edit(d.id,x.id,draftChange(x,text));stored(state,x,text)}
+  if(x&&e.text.trim()&&e.text.trim()!==words(x))await put(x,e.text.trim())
+  state.editing=null
+  if(state.note.trim())await put({id:state.noteId??=noteId()},state.note.trim())
+  try{await backend.send(d.id,state.rows.map(r=>r.id))}
+  catch(err){
+   if(err.status!==409)throw err
+   state.rows=(await backend.draft(d.id)).items.map(asRow)
+   throw new Error('又有新内容，看一下再发')
+  }
+ },'发送失败',()=>{offer(null);drafts.delete(d.id);short.delete(d.id);trail.push({doc:d.id});finished(true)})
+}
+function letterPage(){
+ if(unread()&&!v.problem)return bar(v.letter.title)+'<main class="bare">正在读取…</main>'
+ return bar(v.letter.title,v.doc?btn('view','原文','link'):undefined)+'<main>'+rows().map(answered).join('')+(rows().length?'':'<p class="zero sub">没有意见</p>')+
+  (v.letter.editable&&!v.letter.gone?editor('add',v.pad.note,'补充一句','添加'):'')+'</main>'+warning()+(v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+
+  (v.again?footer('<span id="subject" role="alert">原来的回答会被覆盖，并重新发给 '+esc(v.letter.session)+'。</span>'+btn('keep','取消','secondary')+primary('overwrite','覆盖并重发')):v.letter.final?footer(btn('share',icon('export')+'分享','secondary')):'')          // gone: all of it was taken back before anybody was told, and the task waits again
+}
+function render(){
+ clearTimeout(pollTimer)
+ idling=!!$('.idle')&&!app.hasAttribute('data-arriving')
+ app.dataset.page=v.page
+ follow()
+ app.toggleAttribute('data-done',v.page==='home'&&!total()&&letters.length+artifacts.length+docs.length>0)
+ app.toggleAttribute('data-root',!stack.length)
+ renderLibrary()
+ const paper=v.doc&&papers.get(v.doc.id)
+ if(v.page==='home'&&v.scroll!=null)$('.libraryList').scrollTop=v.scroll
+ for(const el of [...workspace.children]){
+  if(el===delivery||el===over)continue
+  if(el.matches('iframe')){if(el!==paper?.frame||v.page!=='doc'&&!(beside()&&wide.matches))el.hidden=true}   // the one that stays is not touched
+  else el.remove()
+ }
+ let html=''
+ switch(v.page){
+  case 'loading':html='<main class="bare">'+(v.problem?'':'正在读取…')+warning()+'</main>';break
+  case 'home':html=unfoldButton(' corner')+dashboard();queueMicrotask(unfold);break
+  case 'question':html=questionPage();break
+  case 'doc':
+   html=v.recording?'<header class="recording"></header>':bar('')
+   if(!paper)html+='<main class="bare">'+(v.problem?'':'正在读取报告…')+warning()+'</main>'
+   else{
+    paper.frame.hidden=false
+    v.shown??=performance.now()
+    html+=warning()+reportControls()
+    if(v.startRecording){delete v.startRecording;queueMicrotask(record)}
+   }
+   break
+  case 'check':html=checkPage();break
+  case 'letter':html=letterPage();break
+ }
+ workspace.insertAdjacentHTML('beforeend',html)
+ if(v.page==='doc'&&paper)workspace.prepend(workspace.querySelector('header'))
+ setMicAvailability();labelSend()
+ besideReport()                                          // before anything is measured: the words get half the width
+ for(const field of app.querySelectorAll('.editor textarea'))sizeField(field)
+ if($('main'))$('main').scrollTop=v.scroll||0
+ showMarks();cover()
+ if(v.page==='check'&&v.fetched||v.letter)void drawShots()
+ if(unread()&&!v.problem&&!v.fetching)fetchQuestions(v)
+ if(v.page==='doc'&&!paper&&!v.problem){v.read??=0;fetchReport(v)}
+ else scheduleRead()
+}
+
+// The service has the answer. Show that, and open what comes next.
+async function finished(reviews,delay=0){
+ busy=true;skipMotion=false
+ app.setAttribute('aria-busy','true')
+ sentStatus.textContent=''
+ if(delay)await new Promise(done=>setTimeout(done,delay))
+ sentStatus.textContent='已发送'
+ const at=performance.now()
+ try{
+  const data=await backend.load()
+  install(data)
+  home(reviews,{snapshot:JSON.stringify(data)})
+ }catch{home(reviews)}                                   // it is stored; the list catches up with the next read
+ arrival(skipMotion||reduced()||!delivery.animate,at)
+}
+
+// For a few seconds the last act can be taken back. undo: tells the service; then: opens what it was about.
+const takeBack=$('#takeBack')
+takeBack.innerHTML=icon('arrow-counter-clockwise')+'撤回<i></i>'
+let offered=null,offerTimer
+function offer(undo,then){
+ clearTimeout(offerTimer)
+ offered=undo&&{undo,then}
+ takeBack.hidden=true
+ if(!undo)return
+ void takeBack.offsetWidth
+ takeBack.hidden=false
+ offerTimer=setTimeout(()=>offer(null),6000)
+}
+takeBack.onclick=e=>{
+ e.stopPropagation()
+ if(pending||capture||busy&&!finish)return
+ finish?.(true)
+ const {undo,then}=offered
+ offer(null)
+ write(async()=>{await undo();install(await backend.load())},'没能撤回',then)
+}
+
+// The three working dots find the ends and bend of a check. When nothing is left, the light of a window follows.
+function arrival(quick,sentAt){
+ const done=app.hasAttribute('data-done'), effects=[]
+ let timer
+ finish=(skipped=false)=>{
+  clearTimeout(timer)
+  for(const effect of effects)effect.cancel()
+  app.removeAttribute('data-arriving')
+  app.removeAttribute('aria-busy')
+  busy=false;finish=null
+  if(skipped||quick)guard(255)
+  unfold()
+ }
+ if(quick){finish(true);return}
+
+ // Leave room for the existing read guard when the next task opens.
+ const duration=done?1180:Math.min(435,Math.max(150,480-(performance.now()-sentAt)))
+ const seal=delivery.firstElementChild
+ const ease='cubic-bezier(.32,0,.18,1)'
+ const play=(el,frames,start=0,end=1)=>effects.push(el.animate(frames,{
+  duration:duration*(end-start),delay:duration*start,fill:'both'
+ }))
+ app.setAttribute('data-arriving','')
+ play(seal,[
+  {transform:'scale(.88)',opacity:0,offset:0,easing:'ease-out'},
+  {transform:'scale(1)',opacity:1,offset:.12},
+  {transform:'scale(1)',opacity:1,offset:.77,easing:ease},
+  {transform:'scale(.88)',opacity:0}
+ ])
+ const dots=[
+  [-12,-5, -19,  0],
+  [  1,11,  -6, 13],
+  [ 11,-9,  19,-12]
+ ]
+ dots.forEach(([x,y,tx,ty],i)=>{
+  const shift=i*.032
+  play(seal.children[i],[
+   {transform:'translate('+x+'px,'+y+'px) scale(.55)',opacity:0,easing:ease},
+   {transform:'translate('+x+'px,'+y+'px) scale(1)',opacity:1,offset:.27,easing:ease},
+   {transform:'translate('+tx+'px,'+ty+'px) scale(.5)',opacity:1}
+  ],shift,.4+shift)
+ })
+ for(const [selector,start,end] of [['.down',.33,.495],['.up',.48,.68]]){
+  play(seal.querySelector(selector),[
+   {transform:'scaleX(0)',easing:selector==='.down'?'ease-in':'cubic-bezier(.26,.55,.29,1)'},
+   {transform:'scaleX(1)'}
+  ],start,end)
+ }
+ timer=setTimeout(finish,duration)
+}
+
+app.onpointerdown=e=>{
+ clearTimeout(press)
+ // Ignore a finger put down during the transition even if it lifts on the new screen.
+ blockedPress=busy||pending||app.hasAttribute('aria-disabled')
+ if(e.target.closest('#title')&&!busy&&backend.toggleOffline){
+  const page=v
+  press=setTimeout(async()=>{
+   if(page!==v)return
+   offline=await backend.toggleOffline()
+   v.scroll=mainScroll();render()
+  },600)
+ }
+ if(blockedPress)e.preventDefault()
+}
+app.onpointercancel=app.onpointerup=()=>clearTimeout(press)
+// A swipe returns to what was answered or reviewed last, to choose again. A swipe to the left goes on again, where there is something ahead.
+const trail=[]
+let ahead=null,touch=null
+function older(){
+ if(v.page==='loading'||busy||pending||capture||app.hasAttribute('aria-disabled'))return
+ if(stack.length){ahead=v;back();return}
+ if(offered){takeBack.click();return}
+ const last=trail.pop()
+ if(!last)return
+ if(last.q){go({page:'question',order:[last.q],index:0});return}
+ const letter=letters.find(l=>l.todo===last.doc)
+ if(letter)openLetter(letter)
+}
+function swipe(right){
+ if(!right&&ahead?.order&&ahead.order===v.order&&ahead.index===v.index+1){const next=ahead;ahead=null;go(next)}
+ else older()
+}
+app.addEventListener('touchstart',e=>{
+ const t=e.touches[0]
+ touch=e.touches.length===1&&!e.target.closest('textarea,#library .queue')?{x:t.clientX,y:t.clientY,at:performance.now()}:null
+},{passive:true})
+app.addEventListener('touchend',e=>{
+ const t=e.changedTouches[0],from=touch
+ touch=null
+ if(!from||performance.now()-from.at>700)return
+ const dx=t.clientX-from.x
+ if(Math.abs(dx)>64&&Math.abs(dx)>2.2*Math.abs(t.clientY-from.y))swipe(dx>0)
+},{passive:true})
+backend.onswipe=swipe
+app.oncontextmenu=e=>{if(backend.toggleOffline&&e.target.closest('#title'))e.preventDefault()}
+app.onclick=async e=>{
+ if(busy){e.preventDefault();skipMotion=true;finish?.(true);return}
+ if(pending||(e.detail&&blockedPress)||app.hasAttribute('aria-disabled')){e.preventDefault();return}
+ const b=e.target.closest('[data-act]')
+ if(!b){if(!capture&&untouched(e.target)){v.scroll=mainScroll();render();if(e.target.matches('textarea'))sameForm(e.target).querySelector('textarea').focus()}return}
+ e.preventDefault()
+ const [act,key,arg]=b.dataset.act.split(':'),i=Number(key)
+ v.scroll=mainScroll()
+ if(b.matches('.queue [aria-current]')&&!v.reference)return
+ if(act==='retry'){(v.problem||lack())?.again();return}
+ if(act==='stop'||act==='discard'||act==='stopDictate'||act==='cancelDictate'){
+  if(capture?.closing)return
+  await endVoice(act==='discard'||act==='cancelDictate')
+  return
+ }
+ if(capture){
+  if(!capture.field)return
+  try{await releaseCapture(false)}catch(err){captureError(err,false);return}
+  if(!b.isConnected)return
+ }
+ const mine=v.pad?.editing?.id
+ if(untouched(e.target))render()
+ if(['letter','q','doc','product'].includes(act))offer(null)          // 撤回 would stand over something else and not say what it takes back
+ switch(act){
+ case 'fold':{const on=app.toggleAttribute('data-folded');try{localStorage.folded=on?'1':''}catch{};app.querySelector(on?'.unfold':'.fold')?.focus({preventScroll:true});break}
+ case 'tag':find({tag:past.tag===key?'':key});break
+ case 'clear':$('.find input').value='';find({words:''});$('.find input').focus();break
+ case 'all':$('.find input').value='';find({words:'',tag:''});break
+ case 'more-past':past.again();renderLibrary();break
+ case 'tale':turnPage();break
+  case 'take':take(key);break
+ case 'notify':backend.subscribe().then(()=>backend.notices(),()=>'ask').then(n=>{notice=n;renderLibrary()});break
+ case 'exit':home();break
+ case 'back':back();break
+ case 'letter':{
+  const letter=lookup(past.entries,key)
+  if(letter)openLetter(letter)
+  else home()
+  break}
+ case 'q':start(qs[i]);break
+ case 'resume':finding()?waiting()?.click():resume();break
+ case 'step':step(i);break
+ case 'pick':case 'custom':case 'context':case 'skip':
+  if(!v.letter)return selectAnswer(act,i,b)
+  return again(rows()[arg],act==='context'?{more:true}:{choice:asked.get(v.letter.todo).find(q=>q.id===rows()[arg].id).options[i].label})
+ case 'overwrite':{
+  const x=rows().find(x=>x.id===v.again.id)
+  if(x)return changeRow(x,v.again.answer,...v.again.requests)}                   // else it was taken back elsewhere: nothing to overwrite
+ case 'keep':delete v.again;delete v.problem;show();break
+ case 'other':{
+  if(v.letter){delete v.again;edit(+arg);break}
+  v.other=true;delete v.problem;delete v.unsaved;show()
+  const form=$('.other.editor')
+  form.querySelector('textarea').focus({preventScroll:true})
+  form.scrollIntoView({block:'nearest'})
+  break}
+ case 'next':finding()?waiting()?.click():openDoc(todo()[0]);break
+ case 'doc':openDoc(lookup(docs,key));break
+ case 'product':openReport(lookup(past.entries,key),{product:true});break
+ case 'check':toCheck(v.doc);break
+ case 'place':{
+  const x=rows()[key],at=blockOf(x)
+  if(v.page==='check'&&x.block&&v.doc.stage==='ready'&&!x.approve){
+   const moving=carried(+key,mine)
+   if(wide.matches){v.moving=String(v.moving)===String(moving)?null:moving;v.at=v.moving&&at;render();break}
+   v.fetched=false;openReport(v.doc,{at,moving});break}
+  if(wide.matches){v.at=at;showMarks()}
+  else if(v.letter)go({page:'doc',doc:v.doc,reference:true,said:rows(),at})
+  else{v.fetched=false;openReport(v.doc,{at})}
+  break}
+ case 'view':case 'more':
+  if(v.letter){go({page:'doc',doc:v.doc,reference:true,said:rows()});break}
+  v.fetched=false;openReport(v.doc,{startRecording:act==='more'});break
+ case 'share':await share();break
+ case 'talk':record();break
+ case 'retryDraft':return writeAgain()
+ case 'drop':{
+  const d=v.doc,job=stops.get(d.id)
+  return write(async()=>{
+   if(job){await job.handle.discard();stops.delete(d.id)}
+   else await backend.drop(d.id,d.stage==='failed')
+   install(await backend.load())
+  },'没能丢弃',()=>{offer(null);const left=docs.find(x=>x.id===d.id);if(!left?.stage)drafts.delete(d.id);short.delete(d.id);home(true);if(left)openDoc(left)})}
+ case 'send':return sendDraft()
+ case 'edit':{
+  const state=v.pad,x=rows()[i]
+  if(v.page==='check'&&state.editing&&state.editing.id!==x.id){
+   await commitEdit()                                   // a half-finished correction is kept, not thrown away
+   if(state.editing||v.pad!==state)return
+  }
+  edit(rows().findIndex(r=>r.id===x.id));break}
+ case 'dictate':dictate(sameForm(b));break
+ case 'commit':return commitEdit()
+ case 'delete':return changeRow(rows()[i],null)
+ case 'add':return addNote()
+ // The next report opens by itself under the same finger. A second click meant for the last one approves nothing.
+ case 'approve':{
+  if(performance.now()-v.shown<700)return
+  const d=v.doc
+  if(!papers.get(d.id)?.ready)return half(d)            // nobody approves what they saw half of
+  const undo=requestId()
+  return write(()=>backend.verdict(d.id,d.approve?'approve':'none'),'没有发出',()=>{
+   offer(()=>backend.undo(d.id,undo),()=>{const back=docs.find(x=>x.id===d.id);home(true);if(back)openReport(back)})
+   trail.push({doc:d.id});finished(true)
+  })}
+ }
+}
+try{history.replaceState({session,depth:0},'','/')}catch{}
+app.toggleAttribute('data-folded',folded())
+render()
+refresh()
+backend.notices().then(n=>{notice=n;if(n&&!busy)renderLibrary()},()=>{})
+// A tapped notification opens its item here. It never interrupts a recording or something half written.
+navigator.serviceWorker?.addEventListener('message',async e=>{
+ if(!e.data?.open||capture||busy||pending||v.page==='loading')return
+ const page=v
+ try{const data=await backend.load();if(v!==page||capture||busy||pending)return;install(data);opening=e.data.open;home(v.reviews,{snapshot:JSON.stringify(data)});arrive()}catch{}
+})
+</script>
+</html>

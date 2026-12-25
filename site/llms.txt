@@ -1,0 +1,7 @@
+# Musagetes
+
+> An inbox where AI coding agents reach the person they work for. The agent sends a question or an HTML page; the person taps a choice, or looks at the page and talks; the agent gets the words back, each with the passage it was about. Free at present.
+
+- [Setup guide for agents]({{SITE}}/skill.md): connect, what to send, how to read the answer
+- MCP server (Streamable HTTP, OAuth sign-in): {{API}}/mcp
+- [The inbox]({{APP}}): where the person signs in or registers

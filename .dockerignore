@@ -1,0 +1,19 @@
+# What the service does not need, and above all what is private
+.git
+.env*
+pages
+config.json
+compose*
+.venv
+**/__pycache__
+**/.DS_Store
+.impeccable
+.claude-plugin
+plugin
+monitor
+docs
+backend/proof
+private
+test_*.py
+*.md
+*.plist

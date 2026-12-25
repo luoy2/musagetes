@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>app.musagetes</string>
+<key>ProgramArguments</key><array><string>/bin/sh</string><string>-c</string><string>mkdir -p -m 700 "$HOME/.local/state/musagetes"; exec "$HOME/.local/bin/musagetes" serve >> "$HOME/.local/state/musagetes/serve.log" 2>&amp;1</string></array>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string></dict>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ThrottleInterval</key><integer>15</integer>
+</dict></plist>
