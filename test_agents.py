@@ -168,6 +168,14 @@ class Script(Bench):
         self.assertFalse((self.home.at / ".claude-notes/.claude.json").exists()); toml = self.config().read_text(); self.assertIn(f'[mcp_servers.musagetes]\nurl = "{AT}/mcp"', toml); self.assertIn('[plugins."musagetes-connect-codex@musagetes"]', toml); self.assertNotIn("disabled", toml); self.assertTrue((self.home.at / ".agents/skills/musagetes/SKILL.md").exists())
         for w in ("CLAUDE_CONFIG_DIR=~/.claude-two claude mcp login musagetes", ": claude mcp login musagetes", "CODEX_HOME=~/.codex-two codex mcp login musagetes", ": codex mcp login musagetes", "whether to trust"): self.assertIn(w, line)
         self.assertNotIn("Not done", line); was = self.everything(True); r = self.script(); self.assertEqual(r.returncode, 0, r.stderr); self.assertIn("Connected before: Claude Code (~/.claude), ", r.stdout); self.assertNotIn(": connected", r.stdout); self.assertNotIn("sign-in", r.stdout); self.assertEqual(self.everything(True), was)
+    def test_claude_code_signs_in_only_in_a_terminal(self):
+        """Why the guide leaves this sign-in to the person. When it fails here, the guide, the last line of the script, the refusal of the service and docs/self-hosting.md can say it more simply."""
+        self.assertIn("refuses to run in the shell of an agent", self.script().stdout); r = self.home.run("claude", "mcp", "login", "musagetes"); self.assertNotEqual(r.returncode, 0); self.assertIn("interactive terminal", r.stdout + r.stderr); self.assertNotIn("refuses to run", self.script().stdout)
+    def test_a_folder_connected_before_beside_one_that_leads_elsewhere(self):
+        """The usual folder leads to somebody else, and the one in use is ours and not signed in yet: no command stands there that would sign in at the wrong one."""
+        d = self.home.at / ".claude-two"; d.mkdir(); (d / ".claude.json").write_text("{}")
+        for at, env in (("https://other.example", {}), (AT, {"CLAUDE_CONFIG_DIR": str(d)})): self.home.env.update(env); r = self.home.run("claude", "mcp", "add", "--transport", "http", "--scope", "user", "musagetes", at + "/mcp"); self.assertEqual(r.returncode, 0, r.stderr)
+        line = self.script().stdout; self.assertIn("Connected before: Claude Code (~/.claude-two).", line); self.assertIn("Claude Code (~/.claude): the name musagetes already leads somewhere else", line); self.assertNotIn("claude mcp login", line); self.assertEqual(self.servers()["musagetes"]["url"], "https://other.example/mcp")
     def test_what_is_compared_sees_a_change_and_a_loss(self):
         self.script(); was = self.everything(); quiet = self.everything(True); g = ".agents/skills/musagetes/SKILL.md"
         for n in (g, ".codex/config.toml", ".claude.json", ".claude/settings.json", ".claude/skills/musagetes/SKILL.md"):
@@ -297,14 +305,22 @@ class Sessions(Bench):
         part = guide.partition("## Set up")[2].partition("\n## ")[0]; return [re.findall(r"^ {7}(\S.*)$", x, re.M) for x in re.split(r"(?m)^\d\. ", part)[1:]]
     def open(self, who, name):
         """A new session. What stands before the prompt the first time is gone through by key."""
-        s = self.rex.open(name, self.home.work, self.home.command(who, *(("--permission-mode", "default") if who == "claude" else ("--no-daemon", "--ask-for-approval", "on-request")))); ready = r"\? for shortcuts" if who == "claude" else r"Ask Codex to do"; pages = "text style that|Press Enter to continue|Trust this folder|Do you trust|Hooks need review"; calm = 0
+        s = self.rex.open(name, self.home.work, self.home.command(who, *(("--permission-mode", "default") if who == "claude" else ("--no-daemon", "--ask-for-approval", "on-request")))); ready = r"\? for shortcuts" if who == "claude" else r"Ask Codex to do"; pages = "text style that|Press Enter to continue|Trust this folder|Do you trust|Hooks need review"; wanted = {"Trust this folder": "Yes, I trust this folder", "Hooks need review": "Trust all and continue"}; calm, before = 0, None
         while calm < 5:                                                          # the prompt can be there for a moment before a page comes over it
             m = s.see(f"{pages}|{ready}")[0]
-            if re.fullmatch(ready, m): calm += 1; time.sleep(.3); continue
-            if m == "Hooks need review": self.reviewed += re.findall(r"(\d+) hooks? (?:is|are) new", s())
-            if m in ("Hooks need review", "Trust this folder"): s.key("down")
-            s.key("enter"); calm = 0; time.sleep(1)
+            if re.fullmatch(ready, m): calm += 1; before = None; time.sleep(.3); continue
+            if not (page := self.point(s, wanted[m]) if m in wanted else m): continue
+            if m == "Hooks need review" and before != m: self.reviewed += re.findall(r"(\d+) hooks? (?:is|are) new", page)
+            s.key("enter"); calm, before = 0, m; time.sleep(1)
         return s
+    def point(self, s, choice):
+        """Goes down until the mark stands at this choice, and gives the page as it is then. A key that comes while the page is being drawn is lost, and the first choice is not the one that is meant."""
+        for _ in range(8):
+            end = time.time() + 1
+            while time.time() < end:
+                if re.search(rf"(?m)^\W*[❯›] *(?:\d\. *)?{re.escape(choice)}", t := s()): return t
+                time.sleep(.2)
+            s.key("down")
     def allow(self, s, until):
         """Says yes to what the client asks until something is seen."""
         while (m := s.see(rf"{until}|Do you want to proceed|Would you like to run")) and not re.search(until, m[0]): s.key("enter"); time.sleep(.8)
@@ -332,7 +348,7 @@ class Sessions(Bench):
         self.assertTrue((self.home.at / ".codex/installation_id").is_file() and (self.home.at / ".codex/sessions").is_dir())                                                                                # the marks by which connect.sh knows a folder of Codex
         # the answer goes to the session that asked
         n = len(MODEL.seen); a.type("ASK Lisbon"); a.see(r"Do you want to proceed") if who == "claude" else None; end = time.time() + 15
-        while not (q := [x for x in json.loads(ANNA.get("/api/home")[1])["surveys"] if x["title"] == "Lisbon"]) and time.time() < end: a.key("enter") if "Do you want to proceed" in a() else None; time.sleep(.8)          # an Enter that comes as the question is being drawn is lost: then once more, as in allow()
+        while not (q := [x for x in json.loads(ANNA.get("/api/home")[1])["surveys"] if x["title"] == "Lisbon"]) and time.time() < end: a.key("enter") if who == "claude" and "Do you want to proceed" in a() else None; time.sleep(.8)          # an Enter that comes as the question is being drawn is lost: then once more, as in allow()
         self.assertEqual(len(q), 1, a()); ANNA.api(f"save/{q[0]['id']}/a", {"choice": "明天"}); H.due(); a.see("THE ANSWER IS 明天"); time.sleep(1); self.assertEqual(len(self.told), 1)
         for x in (b, o): self.assertNotIn("THE ANSWER", x())
     def test_only_the_address_is_given(self):

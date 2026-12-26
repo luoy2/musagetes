@@ -80,7 +80,8 @@ if command -v codex >/dev/null; then
 fi
 
 [ -n "$had$new$own$note" ] || stop "neither Claude Code nor Codex was found on this computer."
-printf '%s\n' "Musagetes:${new:+ connected $new.}${had:+ Connected before: $had.}${own:+ Left as it is, with the plugin of a Musagetes on this computer: $own.}${sign:+ Each new one needs one sign-in in the browser: $sign.}${trust:+ The next start of Codex asks once whether to trust a hook of musagetes-connect-codex: it only reminds.}${new:+ Sessions that are open now see it after a restart, Claude Code also after /mcp.}${note:+ Not done: $note.}"
+case $sign in *'claude mcp login'*) hand=1 ;; *) hand= ;; esac
+printf '%s\n' "Musagetes:${new:+ connected $new.}${had:+ Connected before: $had.}${own:+ Left as it is, with the plugin of a Musagetes on this computer: $own.}${sign:+ Each new one needs one sign-in in the browser: $sign.}${hand:+ The command of Claude Code refuses to run in the shell of an agent: the person restarts Claude Code the way it was started and signs in under /mcp, or runs the command in a terminal window, just as it stands here.}${trust:+ The next start of Codex asks once whether to trust a hook of musagetes-connect-codex: it only reminds.}${new:+ Sessions that are open now see it only after a restart.}${note:+ Not done: $note.}"
 [ -n "$had$new$own" ]
 }
 main

@@ -8,12 +8,12 @@ ROOT = Path(os.environ.get("MUSAGETES_STATE") or USUAL)
 PORT = int(os.environ.get("MUSAGETES_PORT") or 58470)
 CONFIG = Path(os.environ.get("MUSAGETES_CONFIG") or Path.home() / ".config/musagetes/config.json")
 COMPUTER = ROOT / "computer.json"              # where the commands on this computer find the service, and the token that says which computer they run on
-os.environ["PATH"] = "/opt/homebrew/bin:" + os.environ.get("PATH", "")
+os.environ["PATH"] = "/opt/homebrew/opt/postgresql@17/bin:/usr/local/opt/postgresql@17/bin:/opt/homebrew/bin:" + os.environ.get("PATH", "")      # Homebrew leaves Postgres 17 out of its bin when another version is there
 def config():
     """What config.example.json shows. Locations only, never a key. A container whose disk is thrown away gets it as MUSAGETES_SETTINGS, the same JSON."""
     if own := os.environ.get("MUSAGETES_SETTINGS"): return json.loads(own)
     try: return json.loads(CONFIG.read_text())
-    except FileNotFoundError: raise RuntimeError(f"no {CONFIG}; copy config.example.json there")
+    except FileNotFoundError: raise RuntimeError(f"no {CONFIG}: `musagetes setup` makes it")
 def database():
     """The database that is named, or None. One that the usual configuration file names is in use: with a state folder of its own a trial has to name its own.
     A trial that did not once took over this computer's token, and no session heard the owner any more."""

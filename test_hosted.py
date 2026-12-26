@@ -48,6 +48,14 @@ def words(r): return r["content"][0]["text"]
 def letter(r): return json.loads(words(r).partition("\n")[2])
 def due(): sql("update todo set leaves_at = clock_timestamp() where leaves_at is not null"); sql("update message set told_at = clock_timestamp() where told_at > clock_timestamp()")
 
+class Tailnet(unittest.TestCase):
+    """One person's own service: nobody signs in, `tailscale serve` says who is there. With an address, agents on other computers come by the link too."""
+    def get(self, path): return ask("GET", path, Tailscale_User_Login="o")
+    def form(self, path, q, **h): return ask("POST", path, urllib.parse.urlencode(q), Content_Type="application/x-www-form-urlencoded", Origin=A, Tailscale_User_Login="o")
+    def test_an_agent_on_another_computer_comes_by_the_link(self):
+        f = T.TMP / "config.json"; self.addCleanup(f.write_text, f.read_text()); f.write_text("{}"); self.assertEqual(ask("POST", "/mcp", "{}")[0].status, 403)
+        f.write_text(json.dumps({"address": A})); self.assertEqual((ask("GET", "/connect?x=1")[0].status, ask("POST", "/mcp", "{}")[0].status), (403, 401)); i = Agent(self).ask()["taskId"]; self.assertIn(i, self.get("/api/home")[1].decode())
+
 class Hosted(unittest.TestCase):
     def setUp(self):
         for o in (accounts.tries, accounts.calls, accounts.often): o.at.clear()
@@ -332,7 +340,11 @@ class Split(unittest.TestCase):
         for site in ({}, {"site": ""}, {"site": None}):
             no, new, before = heard(site); self.assertEqual((new, before), (mcp.SAYS, mcp.SAYS))
             for x in ("skill.md", "connect.sh", "Set up", "None"): self.assertNotIn(x, no)
-            for x in (f"claude mcp add --transport http --scope user musagetes {A}/mcp", f"codex mcp add musagetes --url {A}/mcp && codex mcp login musagetes"): self.assertIn(x, no)
+            self.assertIn("This is an MCP server. To connect only this client", no)
+            at = [no.index(x) for x in ("look first (get)", "Only if it says there is none, add", "If it has this address, only login", "If it has another address, or you cannot tell, change nothing and tell the person", "Claude Code:", "Codex:")]; self.assertEqual(at, sorted(at))
+            self.assertIn("claude mcp login musagetes, which refuses to run in an agent's shell: the person restarts Claude Code the way it was started", no[at[4]:at[5]]); self.assertIn("get and login need the same CLAUDE_CONFIG_DIR", no); self.assertIn("only after a restart", no)
+            for part, c, get, add in ((no[at[4]:at[5]], "claude", "claude mcp get musagetes;", f"claude mcp add --transport http --scope user musagetes {A}/mcp;"), (no[at[5]:], "codex", "codex mcp get musagetes --json;", f"codex mcp add musagetes --url {A}/mcp,")):              # a second `add` of Codex takes the place of what was set by hand, and says nothing; whoever signs in without a look may sign in somewhere else
+                have = [part.index(x) for x in (get, add, f"{c} mcp login musagetes")]; self.assertEqual(have, sorted(have)); self.assertEqual(no.count(f"{c} mcp add"), 1)
     def test_the_page_that_says_what_this_is(self):
         with tempfile.TemporaryDirectory() as t:
             self.assertRaises(SystemExit, web.front.site, t + "/none"); c = json.loads((T.TMP / "config.json").read_text()); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/"})); self.assertRaisesRegex(SystemExit, "contact", web.front.site, t + "/s"); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/", "contact": "privacy@example.com"})); self.assertRaisesRegex(SystemExit, "operator", web.front.site, t + "/s"); self.assertFalse((Path(t) / "s").exists())      # who answers for the data has to be named, or nothing is written
@@ -341,6 +353,7 @@ class Split(unittest.TestCase):
             self.assertEqual({x for x in re.findall(r'(?:src|srcset|href)="/([^"]+)"|url\(/([^)]+)\)', page + private) for x in x if x and not (s / at.get(x, x)).is_file()}, set()); self.assertNotRegex(page, r"\b(Claude|Codex|Grok|Cursor|Gemini)\b")                  # everything it shows lies beside it, and it names nobody's product
             self.assertIn('<a href="/privacy">Privacy</a>', page); self.assertIn('href="mailto:privacy@example.com"', private); self.assertNotIn("<script", private)
             for x in (page, skill): self.assertIn(A + "/mcp", x); self.assertIn("https://example/skill.md", x); self.assertIn(self.F, x)
+            self.assertIn("with the same `CLAUDE_CONFIG_DIR` if one is set", skill)
             self.assertEqual({n["name"] for n in mcp.TOOLS} - set(re.findall(r"\w+_\w+", skill)), set())
             self.assertTrue(skill.startswith("---\nname: musagetes\n")); self.assertEqual({"/skill.md", "/connect.sh", "/llms.txt"}, {h["source"] for h in v["headers"]} - {"/(.*)"})
     def test_together_nothing_is_allowed_to_anybody_else(self):

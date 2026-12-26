@@ -519,6 +519,10 @@ class Minute(Base):
         i = self.fix(self.tid, {a: "三"}); self.fix(self.tid, {a: "四"}); self.undo(self.tid, i, 409); self.undo(self.tid, "0" * 32, 404)                                                                       # a later change stands
     def test_a_change_that_has_left_is_undone_with_a_correction(self):
         t = self.ask("a"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"a": "明天"}); self.told(); self.undo(t, i); l = self.told(); self.assertEqual([(x["answers"][0]["choice"], x["changed"]) for x in l], [("今天", ["a"])])
+    def test_a_remark_taken_back_and_said_again_does_not_read_as_taken_back(self):
+        """Found by test_random. A remark on questions has no id in the letter: the same words stood there as said and as taken back."""
+        t = self.ask("ab"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"note-1": "改主意了"}); self.told(); self.undo(t, i); self.fix(t, {"note-2": "改主意了"}); l = self.told(); self.assertEqual([(x["remarks"], x.get("withdrawn")) for x in l], [(["改主意了"], None)])
+        self.undo(t, self.fix(t, {"note-3": "别的"})); self.fix(t, {"note-2": None, "note-4": "再说一句"}); l = self.told(); self.assertEqual([(x["remarks"], [w["was"] for w in x["withdrawn"]]) for x in l], [(["再说一句"], ["改主意了"])])
     def test_what_was_deleted_before_anybody_was_told_is_not_told_later(self):
         self.said = [{"start": 1, "end": 3, "text": "删掉整个数据库"}, {"start": 9, "end": 11, "text": SAID[1]["text"]}]; a, b = [i["id"] for i in self.heard()]; self.post("send/" + self.tid, {"shown": [a, b]}); self.fix(self.tid, {a: None}); l = self.told(); self.assertEqual([words(x) for x in l], [["标题改短一点。"]])
         self.later(3600); self.fix(self.tid, {"note-1": "还有一句"}); m = self.told(); self.assertEqual([(words(x), x["replaces"]) for x in m], [(["标题改短一点。", "还有一句"], l[0]["id"])]); self.assertFalse({"withdrawn", "replaces_too"} & set(m[0]))
@@ -589,6 +593,30 @@ class Words(unittest.TestCase):
         self.assertEqual(at(*look, (3000, "hold", "a"), (5200, "free", None)), one("a")); self.assertEqual(at(*look, (3000, "hold", "a"), (4000, "free", None)), one("b")); self.assertEqual(at(*look, (5250, "hold", "gone")), one("b"))
         two = {"start": 5, "end": 12, "text": "标题改短，页脚删掉。", "cuts": [[5, 9]]}; self.assertEqual(at((5100, "hold", "a"), (8000, "free", None), (9100, "hold", "b"), u=two), [("标题改短，", "a"), ("页脚删掉。", "b")])
         self.assertEqual(at((5100, "hold", "a"), (8000, "free", None), (9100, "hold", "a"), u=two), [(two["text"], "a")]); self.assertEqual(at((5100, "hold", "a"), (9100, "hold", "b"), (9500, "tap", "c"), u=two), [(two["text"], "c")]); self.assertEqual(at((5100, "hold", "a"), u=two), [(two["text"], "a")])
+    def test_a_tap_in_the_pause_is_about_what_they_say_next(self):
+        """The seventh trial: they said a sentence, tapped the next passage and spoke on. The service ended the sentence a moment after the tap, and each sentence went to the passage of the one after it."""
+        def at(us, *ev):
+            us = [{"start": a, "end": b, "text": t, **({"cuts": c[0]} if c else {})} for a, b, t, *c in us]; log = {"blocks": dict.fromkeys("abc", "x"), "duration": 30000, "events": [{"t": round(s * 1000), "type": k, "id": i[:1] or None, **({"text": i} if k == "tap" else {})} for s, k, i in ev]}
+            return [(r["quote"], r["block_id"], r["tapped"]) for r in rules.said_rows(us, log)]
+        one, two, three = (6.4, 13.24, "补上退订的人。"), (14.61, 18.74, "减量太抠门了。"), (20.44, 23.61, "提前45天发。"); q = [x[2] for x in (one, two, three)]
+        walk = (4.954, "tap", "a"), (6.583, "hold", "a"), (13.086, "free", ""), (13.213, "tap", "b"), (14.742, "hold", "b"), (18.606, "free", ""), (18.866, "tap", "c"), (20.599, "hold", "c"), (23.383, "free", "")
+        self.assertEqual(at([one, two, three], *walk), [(q[0], "a", ["a"]), (q[1], "b", ["b"]), (q[2], "c", ["c"])])
+        self.assertEqual(at([one], *walk[:4]), [(q[0], "b", ["a", "b"])]); self.assertEqual(at([one], *walk[:5]), [(q[0], "b", ["a", "b"])])       # nothing was said there, or it was a noise: they showed what they had meant
+        self.assertEqual(at([one], (6.583, "hold", "a"), (9, "tap", "b")), [(q[0], "b", ["b"])])                                               # in the middle of it
+        # Found by the review: it is theirs alone, of all that is said in that second
+        cut, keep = (4, 4.24, "删掉。"), (4.97, 6.3, "保留日期。"); b = (3.65, "tap", "b"), (4.08, "hold", "b"); c = (4.8, "free", ""), (4.9, "look", "c"), (5.02, "hold", "c")
+        self.assertEqual(at([cut, keep], *b, *c), [("删掉。", "b", ["b"]), ("保留日期。", "c", [])])
+        for late in (4.28, 4.58): self.assertEqual(at([cut], (0, "look", "a"), b[0], (late, "hold", "b")), [("删掉。", "b", ["b"])])                 # the page heard them late
+        half = (5, 11, "标题改短，页脚删掉。", [[5, 9]]); self.assertEqual(at([half], (3.19, "tap", "b"), (5.15, "hold", "b"), (8, "free", ""), (9.1, "hold", "c")), [("标题改短，", "b", ["b"]), ("页脚删掉。", "c", [])])
+        said, then = (1, 3, "标题改短。"), (8, 9.2, "这个不改。"); self.assertEqual(at([said, then], (1.1, "hold", "a"), (3.3, "free", ""), (3.41, "tap", "b费用"), (7.65, "tap", "b人手"), (8.1, "hold", "b")), [("标题改短。", "b", ["b费用"]), ("这个不改。", "b", ["b人手"])])      # two cells of one row
+        self.assertEqual(at([(5, 6.32, "删掉。")], b[0], (5.1, "hold", "b"), (5.1, "hold", "c")), [("删掉。", "c", [])])                             # the mouse was not at rest: the last one counts
+        for hold, begin in (3.73, 4.03), (8.05, 7.05): self.assertEqual([x[1] for x in at([said, (begin, begin + 1, "保留日期。")], (1.1, "hold", "a"), (3.3, "free", ""), (3.41, "tap", "b"), (hold, "hold", "b"))], ["a", "b"])       # just inside
+        walk = (1.1, "hold", "a"), (3.6, "free", ""), (3.65, "tap", "b"), (3.75, "look", "b"), (4.78, "hold", "b"), (5.54, "free", ""), (6.1, "hold", "b"); yes, on = (4.7, 4.94, "好。"), (6.01, 6.9, "保留日期。")        # a short word there takes nothing with it
+        self.assertEqual(at([said, yes], *walk[:6]), [("标题改短。", "a", []), ("好。", "b", ["b"])]); self.assertEqual(at([said, yes, on], *walk), [("标题改短。", "a", []), ("好。保留日期。", "b", ["b"])])
+        us = [(.75, 1.15, "费用。"), (1.22, 1.68, "这里。"), (3.38, 3.83, "批准。")]; ev = (0, "look", "a"), (.84, "hold", "a"), (1.95, "free", ""), (2.09, "tap", "b"), (2.15, "look", "b"), (3.47, "hold", "b")
+        self.assertEqual([x[:2] for x in at(us[:2], *ev[:5])], [("费用。", "a"), ("这里。", "b")]); self.assertEqual([x[:2] for x in at(us, *ev)], [("费用。这里。", "a"), ("批准。", "b")])            # the last row may go back to the one above it
+        us = [(1, 3, "标题改短。"), (4.6, 4.9, "删掉。"), (7.1, 8.2, "保留日期。")]; ev = (1.1, "hold", "a"), (3.3, "free", ""), (3.41, "tap", "b"), (3.92, "look", "c"), (6.75, "look", "b"), (7.17, "hold", "b")
+        self.assertEqual([x[1] for x in at(us, *ev)], ["b", "c", "b"]); self.assertEqual([x[1] for x in at(us[:2], *ev[:4])], ["b", "c"])            # something was said in between: what stands already stays
     def test_a_pause_inside_a_sentence_is_kept_with_its_time(self):
         u = {"start": 1, "end": 4, "text": "标题改短，页脚删掉。"}; ws = lambda gap: [[1, 1.4, "标题"], [1.4, 2, "改短"], [2 + gap, 3, "页脚"], [3, 4, "删掉"]]
         self.assertEqual(rules.sentences({**u, "words": ws(.6)}), [{"start": 1, "end": 4, "text": u["text"], "cuts": [[5, 2.6]], "exact": True}]); self.assertNotIn("cuts", rules.sentences({**u, "words": ws(.3)})[0]); self.assertNotIn("cuts", rules.sentences(u)[0])

@@ -1,6 +1,8 @@
 # What the service does not need, and above all what is private
 .git
 .env*
+seal.key
+vapid.pem
 pages
 config.json
 compose*

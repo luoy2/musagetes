@@ -508,6 +508,16 @@ class App(unittest.TestCase):
           if (!all('.option').length) await press('.queue .row', '第 1 件事'); reads = 0; await press('.option', '乙'); await wait(400); out.soon = reads; await wait(1500); out.later = reads""", "1440,900"); self.assertEqual((r["idle"], r["soon"], r["later"]), (0, 1, 1))
         # the third trial: on a phone it was still read five seconds after they had come back to it
         r = self.app(self.SENT, """await press('.queue .row', '一份审阅'); await press('.answer .trash'); let reads = 0; const load = backend.load; backend.load = (...a) => { reads++; return load(...a) }; await wait(1500); out.there = reads; document.querySelector('[data-act=back]').click(); await wait(500); out.soon = reads; await wait(3000); out.later = reads""", "393,780"); self.assertEqual((r["there"], r["soon"], r["later"]), (0, 1, 1))
+    def test_finished_work_they_talk_about_again_stands_there_once(self):
+        """The seventh trial: it stood above and below at the same time, and the one below was marked as open."""
+        r = self.app("D.artifacts = [{ id: 'p', title: '做好的', added: ago(2) }]; D.letters = [{ id: 'l', todo: 't', title: '别的', at: ago(1) }]", """await press('.queue .row', '做好的'); const rows = () => [...document.querySelectorAll('.queue .row')].filter(x => x.textContent.includes('做好的')).map(x => [x.dataset.act, x.hasAttribute('aria-current')]); out.before = rows()
+          docs = [{ id: 'p', title: '做好的', added: ago(2), stage: 'working' }]; renderLibrary(); out.then = rows(); docs = []; renderLibrary(); out.after = rows()""", "1440,900"); self.assertEqual((r["before"], r["then"], r["after"]), ([["product:p", True]], [["doc:p", True]], [["product:p", True]]))
+    def test_a_searched_word_can_be_read(self):
+        """The seventh trial: of `cheated` one saw `eated`, since the two tags are wider in English."""
+        for lang in ("zh-CN", "en-US"):
+            for size in ("1280,800", "393,780", "320,568"):
+                r = self.app(self.SENT, """const i = document.querySelector('.find input'), l = document.querySelector('.find label'), f = document.querySelector('.find'); i.value = 'cheated'; i.dispatchEvent(new Event('input', { bubbles: true })); await wait(300)
+              out.room = i.clientWidth - i.scrollWidth; out.width = l.offsetWidth; out.over = f.scrollWidth - f.clientWidth""", size, lang=lang); self.assertGreaterEqual(r["room"], 0, (lang, size, r)); self.assertGreaterEqual(r["width"], 140, (lang, size)); self.assertLessEqual(r["over"], 0)
     def test_a_read_that_came_too_late_is_no_read_and_one_that_failed_is_not_hurried(self):
         """The list was asked for, they opened something before it came, and so it was thrown away: when they are back it is read at once all the same."""
         start = """await press('.queue .row', '一份审阅'); await press('.answer .trash'); let reads = 0, how = 'slow'; const load = backend.load; backend.load = async (...a) => { reads++; if (how === 'slow') await wait(900); if (how === 'fails') throw Error('weg'); return load(...a) }; await wait(300); const back = () => document.querySelector('[data-act=back]').click(); """

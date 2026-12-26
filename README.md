@@ -38,16 +38,29 @@ With Docker: [docs/self-hosting.md](docs/self-hosting.md).
 
 ## Install on a Mac
 
-Needs Python 3.12, `uv`, `ffmpeg`, `rsync`, Tailscale and Postgres 17 on a unix socket, with `backend/schema.sql` loaded by a role that may
-create roles. `database` in the config says where it is. Run in this folder:
+Needs [Homebrew](https://brew.sh), and [Tailscale](https://tailscale.com) signed in on this Mac, with its `tailscale` command, and on the phone.
 
+    brew install uv ffmpeg rsync postgresql@17
+    git clone https://github.com/luoy2/musagetes && cd musagetes
     uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.lock
-    uv pip install --python .venv/bin/python -r requirements-test.txt && .venv/bin/python -m playwright install chromium webkit     # for the tests
-    ln -s "$PWD/musagetes" ~/.local/bin/musagetes
-    mkdir -p ~/.config/musagetes && cp -n config.example.json ~/.config/musagetes/config.json   # then edit it
+    mkdir -p ~/.local/bin ~/Library/LaunchAgents && ln -s "$PWD/musagetes" ~/.local/bin/musagetes
+    echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.zprofile && . ~/.zprofile
+    musagetes setup
+
+`setup` makes a Postgres of its own, the tables, and `~/.config/musagetes/config.json`. Start the service; it answers `{"ok": true}`:
+
     cp app.musagetes.plist ~/Library/LaunchAgents/
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.musagetes.plist
+    curl -sS --retry 9 --retry-connrefused http://127.0.0.1:58470/health
+
+Give it an address for the phone. The last line prints it, `https://<this Mac>.<your tailnet>.ts.net:8443`:
+
     tailscale serve --bg --https=8443 http://127.0.0.1:58470
+    tailscale serve status
+
+On the phone, open that address in Safari, add it to the Home Screen, open it there and allow notifications.
+
+Then the plugin, for the agents you use. The folder stays where it is: both read it from there.
 
     claude plugin marketplace add "$PWD" && claude plugin install musagetes@musagetes
     codex plugin marketplace add "$PWD" && codex plugin add musagetes@musagetes
@@ -56,11 +69,24 @@ Start Claude Code with `--dangerously-load-development-channels=plugin:musagetes
 themselves; the flag can stand next to the same flag for another channel. A session started without it is woken by the
 plugin's listener instead. Both repeat a letter until the session has read it.
 
-`speech.ssh` in the config is optional: it names another computer that holds the speech key and makes that call. That
-computer needs `websocket-client` installed for its system `python3`.
+Agents on another computer need only a link. Add `"address": "https://<this Mac>.<your tailnet>.ts.net:8443"` to the settings below, and [connect them](docs/self-hosting.md#your-agents) with that address and `/mcp`.
+That computer has to be signed in to Tailscale as the same user as this Mac, and you agree in a browser on that computer, not on the phone.
 
-Speech is Doubao, OpenAI or Grok, with your own key. `speech` in `~/.config/musagetes/config.json` describes the one in use; keys are never in
-the file, only the commands that print them. The service also reads a whole recording again when the live stream broke.
+### Settings
+
+`musagetes setup` writes `~/.config/musagetes/config.json` with `database` in it, and that is enough to start. Add beside it what you want, in the
+shape of `config.example.json`, and leave out what you have not got. It counts at once, without a restart.
+
+- `speech`: without it questions, taps and typed answers work, and talking does not.
+- `backup.to`: a folder on another disk or machine, where the database and the files go each night. Without it the phone is told once a day, and `/health` says so after 26 hours.
+- `keep_sound`, such as `"30d"`, deletes older sound; without it sound stays. What was deleted before it was sent goes in either case.
+- `vision` is called only when a review ends while its agent cannot be reached.
+
+A key is never in the file, only a command that prints it. The examples use 1Password (`op read …`). Without it, copy the key, put it into a file that only you can read, and name `cat ~/.config/musagetes/speech.key` as the command:
+
+    (umask 077; pbpaste > ~/.config/musagetes/speech.key)
+
+Speech is Doubao, OpenAI or Grok, with your own key. The service also reads a whole recording again when the live stream broke.
 
 - **Doubao** (Volcengine), the default, as in `config.example.json`. The account needs its streaming recognition
   (`volc.seedasr.sauc.duration`, or another one named in `speech.stream`). An account with one API key instead of an app id and an access
@@ -73,11 +99,7 @@ the file, only the commands that print them. The service also reads a whole reco
   each word and hears by itself which language is spoken, also when it changes; numbers stay as they were spoken, because writing them in figures
   needs one fixed language. $0.20 for an hour of sound, and silence is sent too. Not tried with a real key yet.
 
-`backup.to` names a folder on another disk or machine: each night the database and the files go there. Without it the phone is told once a day.
-`keep_sound`, such as `"30d"`, deletes older sound; without it sound stays. What was deleted before it was sent goes in either case.
-
-`vision` in the config is optional. It is called only when a review ends while its agent cannot be reached.
+`speech.ssh` is optional: it names another computer that holds the speech key and makes that call. That
+computer needs `websocket-client` installed for its system `python3`.
 
 `musagetes read` draws a picture of each passage with the Chrome or Chromium on that computer, if there is one.
-
-On the phone, open the Tailscale address in Safari, add it to the Home Screen, open it there and allow notifications.

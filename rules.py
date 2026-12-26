@@ -137,13 +137,24 @@ def apart(u, log):
     for k, t in u.get("cuts") or []:
         if at and (h := framed(log, t)) and h != at: out.append({"start": a, "end": t, "text": u["text"][n:k], **sure}); n, a, at = k, t, h; sure["gap"] = False                    # its spaces are in the text
     return [*out, {"start": a, "end": u["end"], "text": u["text"][n:], **sure}]
+def onward(tap, log, starts):
+    """A tap in a pause, and the next words were spoken there: it belongs to them, and this gives the second they begin. The service ends a sentence later than they do, so by its seconds
+    the tap would be about the one before. The last tap of the pause, and only with a sentence that begins as the page heard them begin; any other is about what is said around it."""
+    ev = [e for e in log.get("events", []) if e["type"] in ("hold", "free", "tap")]; n = next(k for k, e in enumerate(ev) if e is tap); after = ev[n + 1:]
+    if next((e["type"] for e in reversed(ev[:n]) if e["type"] != "tap"), "free") != "free" or not after: return None
+    at, held = tap["t"] / 1000, [e for e in after if e["t"] == after[0]["t"]][-1]                          # the frame may go through several blocks in one moment
+    if held["type"] != "hold" or held.get("id") != tap.get("id"): return None
+    s = next((x for x in starts if x >= at), None); fits = lambda x: x is not None and -1000 <= round(x * 1000) - held["t"] <= 300
+    return s if fits(s) else next((x for x in reversed(starts) if at - .5 <= x < at and fits(x)), None)
 def said_rows(utts, log):
     """The person's words, one row for each stretch about the same place. Only pauses, places and full stops decide; nobody interprets."""
     blocks = log.get("blocks", {}); sec = log.get("sections", {}); taps = [e for e in log.get("events", []) if e["type"] == "tap"]; out = []
-    tapped = lambda u: [e for e in taps if u["start"] - 1 <= e["t"] / 1000 <= u["end"] + .5 and e.get("id") in blocks]
-    for u in (x for u in utts for x in ([u] if tapped(u) else apart(u, log))):
-        here = [e for e in taps if u["start"] - 1 <= e["t"] / 1000 <= u["end"] + .5]; tap = next((e["id"] for e in reversed(here) if e.get("id") in blocks), None); at = tap or place(log, u["start"], u["end"])
-        over = u["text"][-1:] in "。？！?!"; thin = not re.sub(r"[\W嗯呃额啊哦唔对好是的然后就这那个吧]", "", u["text"]); r = out[-1] if out else None; pause = u["start"] - r["end"] if r else 0
+    parts = [apart(u, log) for u in utts]; starts = [p["start"] for ps in parts for p in ps]; to = [(e, onward(e, log, starts)) for e in taps]; todo = []
+    around = lambda u: [e for e, s in to if s is None and u["start"] - 1 <= e["t"] / 1000 <= u["end"] + .5]
+    for u, ps in zip(utts, parts): todo += [(u, ps)] if any(e.get("id") in blocks for e in around(u)) else [(p, [p]) for p in ps]
+    for u, ps in todo:
+        own = [e for e, s in to if s in [p["start"] for p in ps]]; here = sorted(around(u) + own, key=lambda e: e["t"]); tap = next((e["id"] for e in reversed(here) if e.get("id") in blocks), None); at = tap or place(log, u["start"], u["end"])
+        over = u["text"][-1:] in "。？！?!"; thin = not (own and tap) and not re.sub(r"[\W嗯呃额啊哦唔对好是的然后就这那个吧]", "", u["text"]); r = out[-1] if out else None; pause = u["start"] - r["end"] if r else 0
         on = r and not r["over"] and not tap and (not (h := framed(log, u["start"])) or h == r["at"])                                # the rest of a sentence stays with its beginning, unless the frame went on
         if r and (r["thin"] or not (thin and r["over"] and not over) and (thin and pause < 3 or on and pause < 2.5 or at == r["at"] and pause < 2.5 and len(r["quote"]) < 90)):
             if r["thin"] or tap: r["at"] = at or r["at"]
@@ -278,7 +289,10 @@ def letter(x, of, files):
     if back: b["withdrawn"] = [{"id": w["id"], **({"question": q} if (q := w.get("question") or isinstance(w["was"], dict) and w["was"].get("question")) else {}), "was": w["was"] if isinstance(w["was"], str) else next((w["was"][k] for k in ("choice", "text", "summary", "quote", "target") if w["was"].get(k)), "")} for w in back]
     of = of or ("questions" if any("question" in y for y in rows) else "report" if rows else None)
     if of == "report": kind = "review"; b = {"how": HOW, "items": [y for y in rows if y.get("kind") != "none"], **({"attention": seen if isinstance(seen, dict) else looked(seen)} if seen else {}), **b}
-    elif of: ans = [y for y in rows if not y["id"].startswith("note-")]; more = [y["summary"] for y in rows if y["id"].startswith("note-")]; kind = "answers" if ans else "withdrawn" if back else "remark"; b = {**({"answers": ans} if ans else {}), **({"remarks": more} if more else {}), **b}
+    elif of:
+        ans = [y for y in rows if not y["id"].startswith("note-")]; more = [y["summary"] for y in rows if y["id"].startswith("note-")]
+        back = [w for w in b.pop("withdrawn", []) if not (w["id"].startswith("note-") and w["was"] in more)]             # taken back and said again in the same words: a remark has no id here, and what stands must not read as taken back
+        kind = "answers" if ans else "withdrawn" if back else "remark"; b = {**({"answers": ans} if ans else {}), **({"remarks": more} if more else {}), **b, **({"withdrawn": back} if back else {})}
     else: kind = "remark"; b = {"remarks": [b.pop("text", "")], **b}
     head = {"from": "机主", "id": x["id"], "at": x["at"], "kind": kind, "title": x["title"]}
     return {**head, **b, **head, **({"replaces": r[-1]} if r else {}), **({"replaces_too": r[:-1]} if r[1:] else {}), **{k: x[k] for k in ("instead_of", "given_to") if x.get(k)}, **({"files": files} if files else {})}

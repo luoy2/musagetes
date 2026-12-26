@@ -10,3 +10,5 @@ backend/proof/output.txt
 /.env
 /config.json
 /compose.override.yaml
+/seal.key
+/vapid.pem

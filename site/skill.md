@@ -23,15 +23,21 @@ If they gave you this file, they want it set up. Do the next section once, on th
    Pass its last line on to the person: what was connected, which client still needs one sign-in, and that the next start of Codex asks once whether to trust a hook.
    Then look for the client you run in on that line, with its folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME` if one is set, else `~/.claude` or `~/.codex`. Go on only if it stands after "connected" or "Connected before".
    If it stands after "Not done" or "Left as it is", if it is missing, or if a command above failed, stop here: say what the line says, do not sign in, and ask nothing through Musagetes. The name may lead to somebody else's server. Another client that was connected does not count for yours.
-2. Sign in for that client, if it is not signed in yet; for a folder of its own, the line has the whole command. No key is needed: the browser opens, the person signs in or registers there, and agrees.
+2. That client needs one sign-in, if it is not signed in yet. No key is needed: the browser opens, the person signs in or registers there, and agrees. Tell them so before it opens.
+
+   In Claude Code the person does it, because the command refuses to run in your shell. Ask them to restart Claude Code the way they started it, in the same folder and with the same `CLAUDE_CONFIG_DIR` if one is set (`claude --resume` lets them choose this conversation again). There they type `/mcp`, choose musagetes, see that its address is `{{API}}/mcp`, and sign in: the tools are there at once.
+   In a terminal window of their own it works too, but without the same `CLAUDE_CONFIG_DIR` it would sign in for another folder. So if one is set in your shell, write it in front of both commands when you pass them on. First `claude mcp get musagetes`: if it does not show that address, they stop. Then this, and a restart of Claude Code:
 
        claude mcp login musagetes
+
+   In Codex you run it, and they restart Codex after it:
+
        codex mcp login musagetes
 
    Any other client that speaks MCP over HTTP and can sign in with OAuth takes the address `{{API}}/mcp`; keep this file wherever it has its standing instructions. The current version is always at {{SITE}}/skill.md.
 3. When the tools are there, call `ask_person` with one real question, or, if you have none, ask what they would like to see there first. Tell them in one line that it is in their inbox at {{APP}}.
 
-Sessions that were open before this may see the tools only after a restart, Claude Code also after `/mcp`. Say so instead of trying again and again.
+Sessions that were open before this see the tools only after a restart; `/mcp` in an open one does not find what was added since. Say so instead of trying again and again.
 
 ## What goes there
 

@@ -54,8 +54,8 @@ header span{font-variant-numeric:tabular-nums;overflow:hidden;text-overflow:elli
 .home>:nth-child(2){margin-left:auto}
 .home>:last-child,.home>:nth-last-child(2){margin-right:-10px}
 .find,.tag{--line:color-mix(in srgb,var(--fg) 14%,transparent)}
-.find{gap:6px;padding:0 var(--g) 9px}
-.find label{flex:1;min-width:0;display:flex;align-items:center;gap:7px;padding-left:12px;border-radius:12px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--sub)}
+.find{flex-wrap:wrap;gap:6px;padding:0 var(--g) 9px}
+.find label{flex:1 1 140px;min-width:0;display:flex;align-items:center;gap:7px;padding-left:12px;border-radius:12px;background:color-mix(in srgb,var(--fg) 6%,transparent);color:var(--sub)}
 .find label:focus-within{box-shadow:inset 0 0 0 1.5px var(--mut)}
 .find svg{width:18px;height:18px}
 .find label input{padding:0;background:none;border-radius:0;flex:1;min-width:0;width:0;appearance:none;outline:0;color:var(--fg);font-size:16px}
@@ -847,6 +847,7 @@ function period(at){
 function entry(action,title,status=''){
  return btn(action,'<span class="itemTitle" title="'+esc(title)+'">'+copy(title)+'</span>'+status,'row')
 }
+const anewSpoken=x=>docs.some(d=>d.id===x.id)                                     // finished work they talk about again waits above, and only there
 function listing(){
  let h=surveys.map(survey=>{
   const questions=survey.questions.filter(q=>wanted('questions',survey.title,q.text,q.why||'',...q.options.map(o=>o.label)))
@@ -857,6 +858,7 @@ function listing(){
   d.stage==='failed'?'<small>'+say`没转成文字`+'</small>':d.silent&&!d.stage?'<small>'+say`没听清`+'</small>':''))).join('')
  let at
  for(const x of past.entries){
+  if(x.kind==='product'&&anewSpoken(x))continue
   const now=period(x.at)
   if(now!==at)h+=(at?'</section>':'')+'<section class="done"><h2 class="group">'+(at=now)+'</h2>'
   h+=x.kind==='product'?entry('product:'+token(x.id),x.title,(x.unread?'<span class="dot" role="img" aria-label="'+say`未读`+'">'+icon('circle-fill')+'</span>':'')+tag(x)):
@@ -931,7 +933,7 @@ function renderLibrary(){
  markUnpicked()
  const page=v.reference?stack.at(-1):v
  const key=page?.page==='question'?'q:'+qs.indexOf(page.order[page.index]):
-  v.letter?'letter:'+token(v.letter.id):v.doc&&!v.reference?(v.product?'product:':'doc:')+token(v.doc.id):null
+  v.letter?'letter:'+token(v.letter.id):v.doc&&!v.reference?(v.product&&!anewSpoken(v.doc)?'product:':'doc:')+token(v.doc.id):null
  const previous=library.querySelector('[aria-current]')
  if(previous?.dataset.act!==key){
   previous?.removeAttribute('aria-current')

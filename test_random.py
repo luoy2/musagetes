@@ -72,10 +72,12 @@ class Said(unittest.TestCase):
     @tries(400)
     @given(talk(), eyes())
     def test_a_row_seen_while_talking_is_the_row_of_the_letter(self, us, log):
-        """While they talk the rows are made again and again, from what has come so far. Only the last one can still change."""
+        """While they talk the rows are made again and again, from what has come so far. Only the last one can still change, or go back to the one above it."""
         said = cut(us); whole = rules.said_rows(said, log)
         for n in range(1, len(said)):
-            to = said[n - 1]["end"] * 1000 + 1000; now = rules.said_rows(said[:n], {**log, "events": [e for e in log["events"] if e["t"] <= to], "duration": to}); self.assertEqual([(r["quote"], r["target"]) for r in now[:-1]], [(r["quote"], r["target"]) for r in whole[:len(now) - 1]])
+            to = said[n - 1]["end"] * 1000 + 1000; now = rules.said_rows(said[:n], {**log, "events": [e for e in log["events"] if e["t"] <= to], "duration": to}); had = [(r["quote"], r["target"]) for r in now[:-1]]; then = [(r["quote"], r["target"]) for r in whole[:len(had)]]
+            if had and then[-1] != had[-1] and then[-1][0].startswith(had[-1][0]): then[-1] = (had[-1][0], then[-1][1])                           # a last row that goes back to the one above it: that one grows and stays where it is
+            self.assertEqual(had, then)
 
 # What the person does, in any order. `Person` keeps what should be true in the simplest way there is: what they last said about each point.
 POINT = st.sampled_from("ab"); TEXT = st.sampled_from(["改主意了", "批准", "先别"]); CHOICE = st.sampled_from(["今天", "明天"])

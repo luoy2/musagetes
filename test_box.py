@@ -31,6 +31,10 @@ class Box(unittest.TestCase):
         for p in (self.pw, self.key): self.assertNotIn(p, said)
         self.assertNotIn(self.pw, log)
         with psycopg.connect(self.named("box", self.pw)) as c: self.assertEqual(c.execute("select rolsuper or rolcreaterole or rolbypassrls from pg_roles where rolname = current_user").fetchone(), (False,))
+    @unittest.skipUnless(BIN.startswith("/opt/homebrew"), "Homebrew on a Mac")
+    def test_postgres_17_is_found_beside_another_version(self):
+        """Homebrew links the first version somebody installs, and leaves 17 in its own folder when another is there."""
+        r = subprocess.run([HERE / ".venv/bin/python", "-c", "import config, shutil; print(*(shutil.which(n) for n in ('postgres', 'initdb', 'pg_config', 'pg_dump')), sep='\\n')"], cwd=HERE, env=self.env, capture_output=True, text=True); self.assertEqual({str(Path(p).parent) + "/" for p in r.stdout.split()}, {BIN}, r.stderr)
     def test_a_trial_on_the_same_server_leaves_login_and_database_alone(self):
         """The login belongs to the whole server. The administrator that is left in the environment must not lead a trial to the database in use."""
         r = self.go("setup", MUSAGETES_DATABASE=self.named("trial", "another")); self.assertEqual(r.returncode, 1); self.assertIn("password authentication failed", r.stderr); psycopg.connect(self.named("box", self.pw)).close()
