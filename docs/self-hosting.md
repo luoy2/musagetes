@@ -66,16 +66,18 @@ that header, so then nothing may stand in front of it except `tailscale serve`.
 
 ## Speech
 
-Speech recognition is Doubao (Volcengine), OpenAI or Grok, with your own key. For Doubao, with its streaming recognition (`volc.seedasr.sauc.duration`), put into `.env`:
+Speech recognition is Doubao (Volcengine), OpenAI, Grok or Gemini, with your own key. For Doubao, with its streaming recognition (`volc.seedasr.sauc.duration`), put into `.env`:
 
     SPEECH_APP_ID=…
     SPEECH_ACCESS_KEY=…
 
-and run `docker compose up -d` again. The sound goes to that service and to no other.
+and run `docker compose up -d` again. The sound goes to that service and to no other, and with it a short list of terms from the page that is talked about, so that it recognizes them.
 
 For OpenAI put `SPEECH_KEY=…` there, and into the settings file `"speech": { "vendor": "openai", "key_command": "printenv SPEECH_KEY" }`.
 
 For Grok the same with `"vendor": "grok"`. By its documentation it keeps requests and answers for 30 days, unless the team turns on Zero Data Retention in its console.
+
+For Gemini the same with `"vendor": "gemini"` and a key of the Gemini API. Turn on billing for its project first: without it Google uses what is sent to improve its products, and people may read it. Of the paid service Google says it [does not use prompts or responses to improve its products](https://aistudio.google.com/docs/terms), [keeps text prompts, context and responses for 55 days](https://aistudio.google.com/docs/usage-policies), to check for misuse and to meet legal obligations, and that authorized employees may review what is flagged. It does not say how long it keeps the sound itself.
 
 A key is never in the settings file. It names the command that prints the key: `printenv SPEECH_APP_ID`, or `cat /run/secrets/speech_app_id`.
 `config.example.json` shows `vision`, the model that sums up when an agent cannot be reached; the README says what `keep_sound` does.

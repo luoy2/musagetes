@@ -5,7 +5,7 @@ from pathlib import Path
 from config import CONFIG, HERE, config, now
 from rules import mark, sentences, together, words
 
-PACE = 12                                      # a finished recording is read so many times faster than it was spoken; the service hangs up on much more
+PACE = 12                                      # a finished recording is read so many times faster than it was spoken; the services hang up on much more
 PCM = ["-af", "aresample=async=1:min_hard_comp=0.2:first_pts=0", "-ac", "1", "-ar", "16000"]              # a piece that never came leaves a silence, so what follows keeps its seconds
 class Unanswered(RuntimeError): """The speech service did not say all of it."""
 class Unusable(Exception): """This sound cannot be read, or not be written again."""
@@ -20,14 +20,14 @@ def run(cmd, **kw):
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode: raise RuntimeError(f"{Path(cmd[0]).name}: {r.stderr.strip()[-300:]}")
     return r.stdout
-VENDORS = {"doubao": ("豆包", "hear.py", 16000), "openai": ("OpenAI", "hear_openai.py", 24000), "grok": ("Grok", "hear_grok.py", 16000)}      # its name, the filter that talks to it, the sound it takes
+VENDORS = {"doubao": ("豆包", "hear.py", 16000, PACE), "openai": ("OpenAI", "hear_openai.py", 24000, PACE), "grok": ("Grok", "hear_grok.py", 16000, PACE), "gemini": ("Gemini", "hear_gemini.py", 16000, 2)}      # its name, the filter that talks to it, the sound it takes, how many times faster than speech it gets through a recording
 def speech():
     c = config().get("speech") or {} if CONFIG.exists() or os.environ.get("MUSAGETES_SETTINGS") else {}; v = c.get("vendor") or "doubao"
     if v not in VENDORS: raise RuntimeError(f"speech.vendor is {v}, not one of " + ", ".join(VENDORS))
     return c, *VENDORS[v]
 def hearing(hints, **kw):
     """The filter of the speech service that is chosen, started where its key is, with its first line written."""
-    c, _, name, _ = speech(); own = {"app_id": c.get("app_id_command"), "access_key": c.get("access_key_command")}
+    c, _, name, *_ = speech(); own = {"app_id": c.get("app_id_command"), "access_key": c.get("access_key_command")}
     if name != "hear.py" or not all(own.values()): own = {"key": c.get("key_command")}
     if not all(own.values()): raise RuntimeError("no speech service is named in the configuration file")
     code = f"import base64;exec(compile(base64.b64decode('{base64.b64encode((HERE / name).read_bytes()).decode()}'),'{name}','exec'))"
@@ -35,10 +35,10 @@ def hearing(hints, **kw):
     p.stdin.write(json.dumps({**own, "resource": c.get("stream"), "url": c.get("url"), "model": c.get("model"), "words": hints, **kw}, ensure_ascii=False).encode() + b"\n"); p.stdin.flush(); return p
 def asr(files, hints):
     """Finished recordings, through the same service as live speech."""
-    _, vendor, _, rate = speech()
+    _, vendor, _, rate, pace = speech()
     def one(f):
-        sound = sounds(["ffmpeg", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]).stdout; p = hearing(hints, pace=PACE)
-        try: out = p.communicate(sound, timeout=60 + len(sound) / 2 / rate / PACE * 2)[0]
+        sound = sounds(["ffmpeg", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]).stdout; p = hearing(hints, pace=pace)
+        try: out = p.communicate(sound, timeout=60 + len(sound) / 2 / rate / pace * 2)[0]
         except subprocess.TimeoutExpired: p.kill(); p.communicate(); raise Unanswered(f"{vendor} 太慢")
         end = json.loads((out.splitlines() or [b"{}"])[-1])
         if not end.get("last"): raise Unanswered(end.get("error") or f"{vendor} 没有回答")
@@ -48,8 +48,8 @@ class Ear:
     """Turns one recording into text while it is still being made: pieces -> ffmpeg -> the filter of the vendor, which runs where the key is.
     start: the second from which it listens; what lies before was heard earlier. Its sentences have the seconds of the whole recording."""
     def __init__(self, hints, start=0):
-        self.start, self.utts, self.error, self.fed, self.chunks = start, [], None, None, queue.Queue(); self.ended = threading.Event(); self.hear = hearing(hints, most=PACE)
-        self.sound = subprocess.Popen(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", *PCM[:-1], str(speech()[-1]), *(["-ss", f"{start:.3f}"] if start else []), "-f", "s16le", "-flush_packets", "1", "pipe:1"], stdin=subprocess.PIPE, stdout=self.hear.stdin, stderr=subprocess.DEVNULL)
+        self.start, self.utts, self.error, self.fed, self.chunks = start, [], None, None, queue.Queue(); self.ended = threading.Event(); *_, rate, self.pace = speech(); self.hear = hearing(hints, most=self.pace)
+        self.sound = subprocess.Popen(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", *PCM[:-1], str(rate), *(["-ss", f"{start:.3f}"] if start else []), "-f", "s16le", "-flush_packets", "1", "pipe:1"], stdin=subprocess.PIPE, stdout=self.hear.stdin, stderr=subprocess.DEVNULL)
         self.hear.stdin.close()
         for f in (self.feed, self.listen): threading.Thread(target=f, daemon=True).start()
     def feed(self):

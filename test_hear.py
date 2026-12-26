@@ -1,4 +1,4 @@
-"""The speech services: which one is started, and the filters of OpenAI and Grok against stand-ins that speak the documented events. No service that costs money is called. Run with .venv/bin/python -m unittest test_hear"""
+"""The speech services: which one is started, and the filters of OpenAI, Grok and Gemini against stand-ins that speak the documented events. No service that costs money is called. Run with .venv/bin/python -m unittest test_hear"""
 import array, base64, hashlib, json, math, os, random, re, select, socket, struct, subprocess, sys, tempfile, threading, time, unittest
 from pathlib import Path
 from unittest import mock
@@ -16,12 +16,12 @@ def sound(*parts, noise=0, rate=24000):
     a = array.array("h"); r = random.Random(1)
     for t, k in parts: a += array.array("h", bytes(int(t * rate) * 2)) if k is None else tone(k, t, rate)
     return (array.array("h", (x + int(r.gauss(0, noise)) for x in a)) if noise else a).tobytes()
-def said(b):
+def said(b, rate=24000):
     """Which voices are in this sound."""
-    a = array.array("h", b); out = []
-    for at in range(0, len(a) - 1199, 1200):
-        x = a[at:at + 1200]
-        if max(map(abs, x)) > 6000 and min(sum(map(abs, x[j:j + 300])) for j in range(0, 1200, 300)) > 600000: out.append(round((sum(p < 0 <= q for p, q in zip(x, x[1:])) * 20 - 300) / 100))
+    a = array.array("h", b); out = []; w = rate // 20; q = w // 4
+    for at in range(0, len(a) - w + 1, w):
+        x = a[at:at + w]
+        if max(map(abs, x)) > 6000 and min(sum(map(abs, x[j:j + q])) for j in range(0, w, q)) > 2000 * q: out.append(round((sum(p < 0 <= q for p, q in zip(x, x[1:])) * 20 - 300) / 100))
     return "".join(TEXT[k] for n, k in enumerate(out) if 0 <= k < len(TEXT) and k not in out[:n])
 
 class Server:
@@ -125,6 +125,45 @@ class Talker(Server):
                     if isinstance(self.bye, bytes): c.sendall(bytes([0x88, len(self.bye)]) + self.bye)
                     elif self.bye: self.write(c, {"type": "error", "message": self.bye})
                     return
+
+class Twin(Server):
+    """What stands in for Gemini, with the ways of the real one as they were written down on 2026-12-26: a beginning before the end of the last turn was confirmed is overlooked, and all of that turn with it; a turn without a word, as noise is, is heard once more at the beginning of the next;
+    a guess begins with a space; behind four spaces stands what nobody said. how(server, connection, turn, text) gives the final text. takes: seconds until a turn is confirmed.
+    life: the seconds of sound after which the first connections are gone, [.., ..]; bye: how, a close frame or a message. guess: what it says first of a turn, False: nothing, as it listens from the beginning each time and is late with half a minute then. order(connection, turn): [(seconds, "text", "final" or "end"), ..], what it says of a turn that is over."""
+    def __init__(self, how=None, status=None, takes=.05, life=(), bye=None, guess=None, mute=False, order=None): self.order = order or (lambda n, k: ((0, "text"), (0, "final"), (0, "end"))); self.how, self.status, self.takes, self.life, self.bye, self.guess, self.mute = how or (lambda s, n, k, t: t), status, takes, life, bye, (lambda n, k, t: " " + t) if guess is None else guess, mute; self.setups, self.turns, self.lost, self.early = [], [], [], {}; self.kept = {}; self.open()
+    def refused(self, n): return self.status(n) if callable(self.status) else super().refused(n)
+    def end(self, c, n, turn):
+        k = turn["k"]; t = self.how(self, n, k, said(turn["sound"], 16000)); self.kept[n] = b"" if t else turn["sound"]
+        if t is None: return c.shutdown(socket.SHUT_RDWR)
+        for wait, what in self.order(n, k):
+            time.sleep(wait)
+            if what == "start": self.begun(c)
+            elif what == "end": self.write(c, {"serverContent": {}, "voiceActivity": {"type": "ACTIVITY_END", "audioOffset": "1s"}}); turn["busy"] = False
+            elif what == "blank": self.write(c, {"serverContent": {"inputTranscription": {"text": " "}}})
+            elif t: self.write(c, {"serverContent": {"generationComplete": True} if what == "final" else {"inputTranscription": {"text": t, "languageCode": "zh"}}})
+    def talk(self, c, n, frames):
+        setup = json.loads(next(frames)[1])["setup"]; self.setups.append(setup); turn = None; heard = k = 0; life = self.life[n - 1] if n <= len(self.life) else None
+        if self.mute: next(frames, None); return
+        self.write(c, {"setupComplete": {}})
+        if getattr(self, "hasty", False): self.write(c, self.bye)
+        for _, b in frames:
+            (what, v), = json.loads(b)["realtimeInput"].items()
+            if what == "activityStart":
+                if turn and turn["busy"]: self.lost.append(n); continue
+                turn = {"k": k, "sound": self.kept.pop(n, b""), "busy": True, "open": True, "told": 0}; k += 1; self.turns.append((n, turn)); getattr(self, "late", False) or self.begun(c)
+            elif not turn or not turn["open"]: continue
+            elif what == "activityEnd": turn["open"] = False; threading.Timer(self.takes, self.safely, (c, n, turn)).start()
+            else:
+                assert v["mimeType"] == "audio/pcm;rate=16000"; b = base64.b64decode(v["data"]); turn["sound"] += b; heard += len(b) / 32000
+                if self.guess and len(turn["sound"]) - turn["told"] >= 9600: turn["told"] = len(turn["sound"]); (t := self.guess(n, turn["k"], said(turn["sound"], 16000))).strip() and self.write(c, {"serverContent": {"interimInputTranscription": {"text": t}}})
+            if life and heard >= life:
+                if isinstance(self.bye, bytes): c.sendall(bytes([0x88, len(self.bye)]) + self.bye)
+                elif self.bye: self.write(c, self.bye); life = None; continue
+                return
+    def begun(self, c): self.write(c, {"serverContent": {}, "voiceActivity": {"type": "ACTIVITY_START", "audioOffset": "0s"}})
+    def safely(self, *a):
+        try: self.end(*a)
+        except OSError: pass
 
 class Case(test_flow.Base):
     def setUp(self):
@@ -289,6 +328,134 @@ class Grok(Case):
         f.life = .3
         with self.assertRaisesRegex(RuntimeError, "^Grok closed early$"): listen.asr([w], [])
 
+GEMINI = f"ws://127.0.0.1:{PORT}/gemini"
+class Gemini(Case):
+    def setUp(self): super().setUp(); self.speech(vendor="gemini", key_command=f"echo {KEY}", url=GEMINI)
+    def far(self, *a, **kw): f = Twin(*a, **kw); self.addCleanup(f.close); return f
+    def sound(self, *parts, **kw): return sound(*parts, rate=16000, **kw)
+    def tuned(self, b, code="pass", hints=(), **kw):
+        """The filter in less time."""
+        r = subprocess.run([sys.executable, "-c", f"import hear_gemini as h; h.FAST = 50; {code}; h.main()"], input=json.dumps({"key": f"echo {KEY}", "url": GEMINI, "words": list(hints), **kw}).encode() + b"\n" + b, capture_output=True, cwd=HERE, timeout=60); self.assertEqual(r.stderr, b""); return [json.loads(l) for l in r.stdout.splitlines()]
+    def check(self, l, *want):
+        us = l["utterances"]; self.assertTrue(l["last"]); self.assertEqual([u["text"] for u in us], [t for t, _, _ in want]); self.assertTrue(all(u["definite"] for u in us))
+        for u, (_, a, b) in zip(us, want): self.assertAlmostEqual(u["start"], a, delta=.06); self.assertAlmostEqual(u["end"], b, delta=.06)
+    THREE = (1, None), (1, 0), (.6, None), (1, 1), (.7, None), (1, 1), (1, None)
+    def test_a_pause_ends_a_turn_and_what_is_said_twice_stays_twice(self):
+        f = self.far(takes=.2); ls = self.tuned(self.sound(*self.THREE), hints=["批准", "a\nb", " ", "批准", *(f"词{n}" for n in range(130))]); self.check(ls[-1], (TEXT[0], 1, 2), (TEXT[1], 2.6, 3.6), (TEXT[1], 4.3, 5.3)); self.assertEqual([l for l in ls if "fed" in l], [{"fed": True}])
+        s = f.setups[0]; terms = s["inputAudioTranscription"].pop("customVocabulary"); self.assertEqual((len(terms), terms[:3]), (100, ["批准", "a b", "词0"])); self.assertEqual(s, {"model": "models/gemini-transcribe-live-1", "generationConfig": {"responseModalities": ["TEXT"]}, "realtimeInputConfig": {"automaticActivityDetection": {"disabled": True}}, "inputAudioTranscription": {"mode": "VERBATIM"}})          # and nothing about taking a session up again: Google keeps the sound for a day then
+        self.assertIn(f"x-goog-api-key: {KEY}\r\n", f.heads[0]); self.assertNotIn(KEY, f.heads[0].splitlines()[0]); self.assertEqual((len(f.heads), f.lost), (1, [])); self.assertTrue(all(.25 < next(i for i, x in enumerate(array.array("h", t["sound"])) if x) / 16000 < .5 for _, t in f.turns))       # nothing begins before the one before is confirmed, and each has a little sound before its voice
+    def test_silence_costs_nothing(self): f = self.far(); self.assertEqual(self.tuned(self.sound((5, None), noise=20)), [{"fed": True}, {"utterances": [], "last": True}]); self.assertEqual(f.turns, []); self.assertEqual(self.tuned(b"")[-1], {"utterances": [], "last": True})
+    def test_a_voice_without_a_pause_is_cut_all_the_same(self): f = self.far(guess=False); ls = self.tuned(self.sound((33, 0))); self.assertEqual(len(f.turns), 2); self.assertAlmostEqual(ls[-1]["utterances"][1]["start"], 28, delta=.1)
+    def test_noise_takes_no_place_and_what_was_made_up_is_not_shown(self):
+        f = self.far(how=lambda s, n, k, t: "" if t == TEXT[0] else t, guess=lambda n, k, t: '    *   **Step 2: The "Aha!" Moment.**\n' if t in TEXT[:2] else " " + t); ls = self.tuned(self.sound((1, 0), (.7, None), (1, 1), (.7, None), (1, 2)), "h.LATE = 99"); self.check(ls[-1], (TEXT[1], 1.7, 2.7), (TEXT[2], 3.4, 4.4)); self.assertNotIn("Step", json.dumps(ls)); self.assertEqual((len(f.heads), len(f.turns)), (3, 4))          # the noise was asked about twice, and neither connection was used again
+        self.assertTrue(any(u["text"] == TEXT[2] and not u["definite"] for l in ls for u in l.get("utterances", [])))
+    def test_a_guess_stays_as_it_is(self):
+        """What the turn before ended with may have been said again, and without it the rest would mean something else."""
+        said_ = ["不要。", "不要批准。", "不要批准。"]; self.far(how=lambda s, n, k, t: said_[k], guess=lambda n, k, t: " " + said_[k][:-1]); ls = self.tuned(self.sound((1, 0), (.7, None), (1, 1), (.7, None), (1, 2)), "h.LATE = 99"); self.check(ls[-1], *zip(said_, (0, 1.7, 3.4), (1, 2.7, 4.4)))
+        guesses = [(n, u["text"]) for l in ls for n, u in enumerate(l.get("utterances", [])) if not u["definite"]]; self.assertEqual(set(guesses), {(0, "不要"), (1, "不要批准"), (2, "不要批准")})
+    def test_only_spaces_are_put_right(self):
+        import hear_gemini as h
+        for a, b in (("少了 git clone ， Postgres 也要写 清楚。", "少了 git clone，Postgres 也要写清楚。"), ("写进 .env 文件 ，然后", "写进 .env 文件，然后"), (" 标 题改 短 一点", "标题改短一点"), ("Move it , and stop .", "Move it, and stop."), ("版本 3.5 可以", "版本 3.5 可以")): self.assertEqual(h.tidy(a), b)
+        texts = [".env 文件别提交。", "等 .5 秒 。", "，.5 秒够了。"]; self.far(how=lambda s, n, k, t: texts[k]); self.check(self.tuned(self.sound((1, 0), (.7, None), (1, 1), (.7, None), (1, 2)))[-1], (texts[0], 0, 1), ("等 .5 秒。", 1.7, 2.7), (".5 秒够了。", 3.4, 4.4))
+    def test_the_signs_of_an_end_in_any_order(self):
+        T = "text", "final", "end"; both = self.sound((1, 0), (.7, None), (1, 1), (.7, None), (1, 1)); want = (TEXT[0], 0, 1), (TEXT[1], 1.7, 2.7), (TEXT[1], 3.4, 4.4)
+        for order, heads in ((lambda n, k: ((0, "final"), (0, "end"), (.2, "text")), 1), (lambda n, k: ((0, "end"), (.1, "text"), (.1, "final")), 1),
+                             (lambda n, k: ((0, "text"), (0, "end")), 3),                                                       # one is missing: right, but nobody can say what still comes
+                             (lambda n, k: ((0, "end"), (.7, "text"), (0, "final")) if n == 1 else ((0, "text"), (0, "final"), (0, "end")), 3)):          # too late: asked about once more, and not taken for the next
+            f = Twin(order=order)
+            try: ls = self.tuned(both, "h.BACK = .01"); self.check(ls[-1], *want); self.assertEqual(f.lost, []); self.assertIn(len(f.heads), (heads, heads + 1) if heads > 1 else (1,))
+            finally: f.close()
+    def test_words_that_come_late_both_times(self):
+        """And nothing behind them is finished before they are there."""
+        for blank in ((), ((0, "blank"),)): self.late_both_times(blank)
+    def late_both_times(self, blank):
+        f = Twin(order=lambda n, k: (*blank, (0, "end"), (.7, "text"), (0, "final")) if self.first(f, n, k) else ((0, "text"), (0, "final"), (0, "end"))); ls = self.tuned(self.sound((1, 0), (.7, None), (1, 1), (.7, None), (1, 1))); self.check(ls[-1], (TEXT[0], 0, 1), (TEXT[1], 1.7, 2.7), (TEXT[1], 3.4, 4.4))
+        for l in ls:
+            if done := [u["text"] for u in l.get("utterances", []) if u["definite"]]: self.assertEqual(done[0], TEXT[0])
+        self.assertEqual(f.lost, []); self.assertLessEqual(len(f.heads), 3); f.close()
+    def test_many_without_words_at_once(self):
+        """Six, and each finds its words only when it is asked about once more. Four are asked beside the others and answer in turned order, while the last two wait."""
+        asked, now, most = [], set(), []; wait = dict(zip(TEXT, (4.4, 3.4, 2.6, 1.3, .3, .1)))
+        def how(s, n, k, t):
+            asked.append(t)
+            if asked.count(t) == 1: return ""
+            now.add(t); most.append(len(now)); time.sleep(wait[t]); now.discard(t); return t
+        f = self.far(how=how); ls = self.tuned(self.sound(*(p for n in range(6) for p in ((1, n), (.7, None))))); self.check(ls[-1], *((TEXT[n], 1.7 * n, 1.7 * n + 1) for n in range(6))); self.assertEqual((sorted(asked), max(most)), (sorted(TEXT[:6] * 2), 4)); self.assertEqual([l for l in ls if "fed" in l], [{"fed": True}]); self.assertEqual(ls[-2], {"fed": True})
+        for l in ls: done = [u["text"] for u in l.get("utterances", []) if u["definite"]]; self.assertEqual(done, TEXT[:len(done)])
+    def test_what_a_closed_connection_still_says_changes_nothing(self):
+        import hear_gemini as h; t = {"text": "标题"}; line = object.__new__(h.Line); line.heard = 0; line.behind = 0; line.ws = mock.Mock(); line.begin(t); line.close()
+        with mock.patch.object(h, "TURNS", [t]), mock.patch.object(h, "say", self.fail): line.take({"serverContent": {"interimInputTranscription": {"text": " 别的"}}}); line.take({"serverContent": {"inputTranscription": {"text": "别的"}}})
+        self.assertEqual((t["text"], line.said), ("标题", []))
+    def first(self, f, n, k): return TEXT[0] in said(next(t["sound"] for m, t in f.turns if (m, t["k"]) == (n, k)), 16000)
+    def test_words_before_the_sign_of_the_beginning(self):
+        f = self.far(order=lambda n, k: ((0, "text"), (0, "start"), (0, "final"), (0, "end"))); f.late = True; self.check(self.tuned(self.sound((1, 0), (1, None)))[-1], (TEXT[0], 0, 1)); self.assertEqual(len(f.heads), 1)
+    def test_only_a_space_is_no_word(self): f = self.far(how=lambda s, n, k, t: " " if n == 1 else t); self.check(self.tuned(self.sound((1, 0), (1, None)))[-1], (TEXT[0], 0, 1)); self.assertGreater(len(f.heads), 1)
+    def test_the_end_of_a_word_behind_a_cut(self):
+        loud = lambda b: [x for x in array.array("h", b) if abs(x) > 500]
+        for tail in (.06, .02):                                                            # it is cut after 28.02 s
+            f = self.far(guess=False); b = self.sound((28.02 + tail, 0), (1, None)); self.tuned(b); first, last = [loud(t["sound"]) for _, t in f.turns[:2]]; self.assertGreater(len(last), 200); self.assertEqual(first + last, loud(b)); f.close()
+    def test_connections_that_are_gone_at_once_are_not_asked_for_ever(self):
+        f = self.far(status=None, life=[1e-9] * 99, bye={"goAway": {"timeLeft": "0s"}}); f.hasty = True; self.assertEqual(self.tuned(self.sound((1, 0), (1, None)), "h.BACK = .01; o = h.Line.__init__; h.Line.__init__ = lambda s, *a: (o(s, *a), h.time.sleep(.2))[0]")[-1], {"error": "Gemini went away at once"}); self.assertEqual(len(f.heads), 4)
+    def test_a_connection_that_ends_gives_the_whole_turn_to_the_next(self):
+        """In the middle of the second one, of which it had understood something else. The words then go through the rules, and a tap in the pause belongs to what is said after it."""
+        two = (1, None), (1, 0), (1, None), (1, 1), (1, None)
+        for bye in (None, b"\x03\xe8time is over", {"goAway": {"timeLeft": "1s"}}):
+            f = Twin(life=[2.6], bye=bye, guess=lambda n, k, t: " " + (t if n > 1 or not k else "标题改断"), how=lambda s, n, k, t: t)
+            try: ls = self.tuned(self.sound(*two), "h.LATE = 99; h.BACK = .01"); self.assertEqual(f.lost, []); self.assertEqual(len(f.heads), 1 if isinstance(bye, dict) else 2)
+            finally: f.close()
+            self.check(ls[-1], (TEXT[0], 1, 2), (TEXT[1], 3, 4)); self.assertTrue(any("改断" in u["text"] for l in ls for u in l.get("utterances", []))); done = [[u for u in l["utterances"] if u["definite"]] for l in ls if "utterances" in l]; self.assertTrue(all(a == b[:len(a)] for a, b in zip(done, done[1:])))
+            log = {"blocks": {"a": "一", "b": "二"}, "duration": 5000, "events": [{"t": 900, "type": "hold", "id": "a"}, {"t": 2100, "type": "free"}, {"t": 2500, "type": "tap", "id": "b", "text": "二"}, {"t": 3100, "type": "hold", "id": "b"}]}; self.assertEqual([(r["quote"], r["block_id"], r["tapped"]) for r in rules.said_rows([x for u in ls[-1]["utterances"] for x in rules.sentences(u)], log)], [(TEXT[0], "a", []), (TEXT[1], "b", ["二"])])
+    def test_an_old_connection_gives_way_between_two_turns(self):
+        for code in ("h.LONGEST = 0", "h.IDLE = 0"):
+            f = Twin()
+            try: self.check(self.tuned(self.sound(*self.THREE), code + "; h.Line.old = lambda s, o=h.Line.old: s.turns and o(s) if hasattr(s, 'turns') else setattr(s, 'turns', 1)")[-1], (TEXT[0], 1, 2), (TEXT[1], 2.6, 3.6), (TEXT[1], 4.3, 5.3)); self.assertGreater(len(f.heads), 1); self.assertEqual(f.lost, [])
+            finally: f.close()
+    def test_it_was_gone_while_nobody_spoke(self):
+        f = self.far(life=[1.2], bye=b"\x03\xf0Session closed due to client inactivity."); self.check(self.tuned(self.sound((.1, None), (.6, 0), (1, None), (1, 1), (.7, None)), "h.BACK = .01")[-1], ("第一条可以。", .1, .7), (TEXT[1], 1.7, 2.7)); self.assertEqual(len(f.heads), 2)
+    def test_words_that_did_not_stay_are_asked_for_once_more(self):
+        f = self.far(how=lambda s, n, k, t: "" if (n, k) == (1, 1) else t); self.check(self.tuned(self.sound((1, 0), (.6, None), (1, 1), (.6, None), (1, 2), (1, None)), "h.BACK = .01")[-1], (TEXT[0], 0, 1), (TEXT[1], 1.6, 2.6), (TEXT[2], 3.2, 4.2)); self.assertEqual(len(f.heads), 3); f.how = lambda *a: ""; self.assertEqual(self.tuned(self.sound((1, 0), (1, None)), "h.BACK = .01")[-1], {"utterances": [], "last": True})
+    def test_all_is_out_only_when_nothing_can_go_out_again(self):
+        """The last turn finds no words, or its connection ends."""
+        for kw in ({"how": lambda s, n, k, t: "" if n == 1 and k == 1 else t}, {"life": [5]}):
+            f = Twin(**kw)
+            try: ls = self.tuned(self.sound((1, 0), (1, None), (4, 1)), "h.BACK = .01"); self.assertEqual([l for l in ls if "fed" in l], [{"fed": True}]); self.assertEqual(ls[-2], {"fed": True}); self.check(ls[-1], (TEXT[0], 0, 1), (TEXT[1], 2, 6)); self.assertGreater(len(f.heads), 1)
+            finally: f.close()
+    def test_who_is_asked_about_once_more_keeps_nobody_waiting(self):
+        """2 s without a word, and then somebody talks on: seen at the speed of speech."""
+        f = self.far(how=lambda s, n, k, t: "" if t.startswith(TEXT[0]) and s.slow else t); f.slow = True; p = listen.hearing([]); ls = []; t = threading.Thread(target=lambda: [ls.append((time.time() - at, json.loads(l))) for l in p.stdout]); time.sleep(.5); at = time.time(); t.start(); b = self.sound((2, 0), (.6, None), (1.5, 1), (.6, None), (1, 2), (.8, None))
+        for i in range(0, len(b), 3200): p.stdin.write(b[i:i + 3200]); p.stdin.flush(); time.sleep(max(0, at + i / 32000 - time.time()))
+        p.stdin.close(); t.join(20); first = next(s for s, l in ls for u in l.get("utterances", []) if u["text"] == TEXT[1]); self.assertLess(first, 4.4); self.check(ls[-1][1], (TEXT[1], 2.6, 4.1), (TEXT[2], 4.7, 5.7)); self.assertEqual([l for _, l in ls][-2], {"fed": True})
+        done = [[(u["start"], u["text"]) for u in l["utterances"] if u["definite"]] for _, l in ls if "utterances" in l]; self.assertTrue(all(b[:len(a)] == a for a, b in zip(done, done[1:])), done); self.assertIn([], done)
+        for _, l in ls: us = [u["definite"] for u in l.get("utterances", [])]; self.assertEqual(us, sorted(us, reverse=True))
+    def test_while_it_catches_up_nothing_is_guessed_and_then_again(self):
+        """One connection: 8 s that had piled up, then at the speed of speech."""
+        self.far(); p = listen.hearing([], most=4); ls = []; t = threading.Thread(target=lambda: [ls.append((time.time() - at, json.loads(l))) for l in p.stdout]); at = time.time(); t.start(); p.stdin.write(self.sound((1, 0), (.6, None), (4, 1), (.6, None), (2, 2), (.8, None))); p.stdin.flush(); time.sleep(4); b = self.sound((2, 5), (1, None)); begun = time.time() - at
+        for i in range(0, len(b), 3200): p.stdin.write(b[i:i + 3200]); p.stdin.flush(); time.sleep(.1)
+        p.stdin.close(); t.join(20); guesses = [(s, u["text"]) for s, l in ls for u in l.get("utterances", []) if not u["definite"]]; self.assertTrue(guesses); self.assertTrue(all(s > begun and x == TEXT[5] for s, x in guesses), guesses); self.check(ls[-1][1], (TEXT[0], 0, 1), (TEXT[1], 1.6, 5.6), (TEXT[2], 6.2, 8.2), (TEXT[5], 9, 11))
+    def test_errors_name_the_service_and_never_the_key(self):
+        from hear_gemini import CAP, EMPTY; self.assertEqual((CAP, EMPTY[:17]), ("the monthly spending cap is reached", "no credit is left")); cap = "Your project has exceeded its monthly spending cap. Check your quota and billing"; b = self.sound((1, 0), (1, None)); bad = b"\x03\xf0API key not valid: " + KEY.encode()
+        for kw, text, n in (({"status": lambda n: (400, "", '{"error": {"message": "API key not valid. Please pass a valid API key."}}')}, "HTTP 400, the key is refused", 1), ({"status": lambda n: (403, "", "PERMISSION_DENIED")}, "HTTP 403, the key is refused", 1), ({"status": lambda n: (429, "", cap)}, "HTTP 429, " + CAP, 1), ({"life": [.1], "bye": b"\x03\xf3" + cap.encode()}, CAP, 1), ({"status": lambda n: (402, "", "")}, "HTTP 402, " + EMPTY, 1), ({"life": [.1], "bye": b"\x03\xf3Your prepayment credits are depleted"}, EMPTY, 1), ({"status": lambda n: (429, "", "RESOURCE_EXHAUSTED")}, "HTTP 429, the quota is used up", 4), ({"status": lambda n: (429, "", "You exceeded your current quota, please check your plan and billing details")}, "HTTP 429, the quota is used up", 4),
+                            ({"life": [.1], "bye": bad}, "closed early 1008 API key not valid: …", 1), ({"life": [.1] * 9, "bye": b"\x03\xf3You exceeded your current quota, please check your plan and billing details"}, "closed early 1011 You exceeded your current quota, please check your plan and billing details", 4), ({"life": [.1] * 9, "bye": b"\x03\xf3Internal error"}, "closed early 1011 Internal error", 4), ({"mute": True}, "did not answer", 4)):
+            f = Twin(**kw)
+            try: self.assertEqual(self.tuned(b, "h.BACK, h.WAIT = .01, .3")[-1], {"error": "Gemini " + text}); self.assertEqual(len(f.heads), n, text)
+            finally: f.close()
+        self.speech(vendor="gemini", key_command="false", url=GEMINI); self.assertEqual(self.hear(b), [{"error": "Gemini the command for the key printed nothing"}]); self.speech(vendor="gemini", key_command=f"echo {KEY}", url=GEMINI); self.assertIn("Gemini ConnectionRefusedError", self.tuned(b, "h.BACK = .01")[-1]["error"])
+    def test_other_words_about_credit_are_no_empty_account(self):
+        for code, body in ((503, "Unable to prepare response"), (429, "Rate limit exceeded: credits per minute exhausted"), (429, "Rate limit exceeded. For help see spending caps"), (429, "Rate limit exceeded for this API key"), (None, "Rate limit exceeded for this API key"), (None, "Rate limit exceeded: credits per minute exhausted")):
+            f = Twin(status=lambda n: (code, "", body) if code and n == 1 else None, life=[] if code else [.1], bye=b"\x03\xf3" + body.encode())
+            try: self.check(self.tuned(self.sound((1, 0), (1, None)), "h.BACK = .01")[-1], (TEXT[0], 0, 1)); self.assertEqual(len(f.heads), 2)
+            finally: f.close()
+    def test_a_minute_that_was_too_full(self): f = self.far(status=lambda n: (429, "Retry-After: 1\r\n", "RESOURCE_EXHAUSTED") if n == 1 else None); at = time.time(); self.check(self.tuned(self.sound((1, 0), (1, None)))[-1], (TEXT[0], 0, 1)); self.assertGreater(time.time() - at, 1)
+    def test_on_the_far_side_of_an_ssh(self): self.far(); self.assertEqual(self.over_ssh("gemini", GEMINI, self.sound((1, 0))), TEXT[:1])
+    def test_a_finished_recording_has_the_time_it_needs(self):
+        self.far(); w = test_flow.TMP / "m.wav"; subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "s16le", "-ar", "16000", "-ac", "1", "-i", "-", str(w)], input=self.sound((1, 0), (.8, None), (1, 1)), check=True); self.assertEqual([[x["text"] for x in y] for y in listen.asr([w, w], ["批准"])], [TEXT[:2]] * 2)
+        def asked(vendor):
+            """(how fast it is sent, how long it may take) for ten minutes, and how fast a live one may catch up"""
+            self.speech(vendor=vendor, key_command="true"); p = mock.Mock(); p.communicate.return_value = b'{"utterances": [], "last": true}', None; rate = listen.speech()[3]
+            with mock.patch.object(listen, "hearing", return_value=p) as h, mock.patch.object(listen, "sounds", return_value=mock.Mock(stdout=bytes(600 * rate * 2))): listen.asr(["x"], [])
+            ear = test_flow.REAL_EAR([]); ear.stop(); return h.call_args[1]["pace"], p.communicate.call_args[1]["timeout"], ear.pace
+        self.assertEqual({v: asked(v) for v in listen.VENDORS if v != "doubao"}, {"openai": (12, 160, 12), "grok": (12, 160, 12), "gemini": (2, 660, 2)})
+
 class Whole(Case):
     """From the phone's sound to the letter, with real ffmpeg, the real worker and OpenAI's filter. Utterances have no words here."""
     def setUp(self): super().setUp(); self.patch(listen, "Ear", test_flow.REAL_EAR); self.patch(listen, "again", test_flow.REAL_AGAIN)
@@ -315,6 +482,14 @@ class WholeGrok(Whole):
         self.assertEqual((len(f.heads), sql("select tries from recording where id = %s", s)[0][0]), (2, 0))
     test_what_was_not_understood_is_asked_a_second_time = test_a_stream_that_breaks_is_taken_up_after_the_last_finished_sentence = None
 
+class WholeGemini(Whole):
+    """The same with Gemini's filter: no words, and a break is taken by itself."""
+    def setUp(self): super().setUp(); self.speech(vendor="gemini", key_command=f"echo {KEY}", url=GEMINI)
+    def far(self, *a, **kw): f = Twin(*a, **kw); self.addCleanup(f.close); return f
+    def test_every_sentence_stands_at_the_block_where_it_began(self):
+        f = self.far(life=[2.5]); s = self.record(sound((.8, None), (1.5, 0), (1.3, None), (1.9, 1), (1.5, None), (1, 2), (1, None)), self.LOOKS); self.post("finish/" + s, {"pieces": 4}); items = self.wait(); self.assertEqual([(i["quote"], i["block_id"]) for i in items], [(TEXT[0], "a"), (TEXT[1], "b"), (TEXT[2], "c")]); self.assertAlmostEqual(items[1]["start"], 3.6, delta=.15); self.assertEqual((len(f.heads), sql("select tries from recording where id = %s", s)[0][0]), (2, 0))
+    test_what_was_not_understood_is_asked_a_second_time = test_a_stream_that_breaks_is_taken_up_after_the_last_finished_sentence = None
+
 class Choice(Case):
     def line(self, **c):
         """What the filter is started with."""
@@ -324,7 +499,7 @@ class Choice(Case):
     def test_who_is_asked(self):
         old = {"app_id_command": "a", "access_key_command": "b", "stream": "r"}; rest = {"words": ["批准"], "most": 12}
         for c in (old, {**old, "vendor": "doubao"}, {**old, "key_command": "k"}): self.assertEqual(self.line(**c), ("hear.py", {"app_id": "a", "access_key": "b", "resource": "r", **rest}))
-        self.assertEqual(self.line(key_command="k", url="wss://x"), ("hear.py", {"key": "k", "url": "wss://x", **rest})); self.assertEqual(self.line(vendor="openai", key_command="k", model="m"), ("hear_openai.py", {"key": "k", "model": "m", **rest})); self.assertEqual(self.line(vendor="grok", key_command="k"), ("hear_grok.py", {"key": "k", **rest}))
+        self.assertEqual(self.line(key_command="k", url="wss://x"), ("hear.py", {"key": "k", "url": "wss://x", **rest})); self.assertEqual(self.line(vendor="openai", key_command="k", model="m"), ("hear_openai.py", {"key": "k", "model": "m", **rest})); self.assertEqual(self.line(vendor="grok", key_command="k"), ("hear_grok.py", {"key": "k", **rest})); self.assertEqual(self.line(vendor="gemini", key_command="k"), ("hear_gemini.py", {"key": "k", **rest}))
         for c, text in (({"vendor": "other"}, "speech.vendor is other"), ({"vendor": "openai", "app_id_command": "a", "access_key_command": "b"}, "no speech service"), ({"app_id_command": "a"}, "no speech service")):
             with self.assertRaisesRegex(RuntimeError, text): self.line(**c)
         config.CONFIG.unlink()

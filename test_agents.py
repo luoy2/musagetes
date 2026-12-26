@@ -49,7 +49,7 @@ class Model(C.Quiet):
         space, _, name = ("", "", "") if isinstance(does, str) else does[0].rpartition("/")
         item = {"type": "message", "id": f"m{n}", "role": "assistant", "status": "completed", "content": [{"type": "output_text", "text": does, "annotations": []}]} if isinstance(does, str) else {"type": "function_call", "id": f"f{n}", "call_id": f"c{n}", "name": name, "arguments": json.dumps(does[1]), **({"namespace": space} if space else {})}
         return [{"type": "response.created", "response": {"id": f"r{n}"}}, {"type": "response.output_item.done", "output_index": 0, "item": item}, {"type": "response.completed", "response": {"id": f"r{n}", "usage": {"input_tokens": 1, "output_tokens": 1, "total_tokens": 2, "input_tokens_details": None, "output_tokens_details": None}}}]
-OWN = r"(^|/)(\.tmp|tmp|log|debug|backups)/|\.sqlite|\.lock$|installation_id|^Library/|mcp-needs-auth-cache\.json$|\.credentials\.json$"            # what the clients write for themselves, the last three when they are asked about a server
+OWN = r"(^|/)(\.tmp|tmp|log|debug|backups)/|\.sqlite|\.lock$|installation_id|^Library/|mcp-needs-auth-cache\.json(\.tmp\.\w+)?$|\.credentials\.json$"            # what the clients write for themselves, the last three when they are asked about a server
 def shell(who, cmd): return ("Bash", {"command": cmd, "description": "Set up Musagetes"}) if who == "claude" else ("exec_command", {"cmd": cmd, "sandbox_permissions": "require_escalated", "justification": "Set up Musagetes?"})
 def tool(who, name, **a): return (f"mcp__musagetes__{name}" if who == "claude" else f"mcp__musagetes/{name}", a)
 

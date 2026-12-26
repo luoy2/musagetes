@@ -50,7 +50,7 @@ class Job:
                     ear.close(); closed = time.time()
                 ended = ear and ear.ended.is_set()
                 if ear and ear.error: raise RuntimeError("speech stream: " + ear.error)
-                if closed and not ended and time.time() > (ear.fed + 12 if ear.fed else closed + 60 + sum(map(len, sound)) / 4000 / listen.PACE): raise RuntimeError("speech stream: too slow")
+                if closed and not ended and time.time() > (ear.fed + 12 if ear.fed else closed + 60 + sum(map(len, sound)) / 4000 / ear.pace): raise RuntimeError("speech stream: too slow")
                 us = ear.utts if ear else []; more = []
                 while kept < len(us) and (ended or us[kept]["definite"]): more += [{**x, "end": max(x["end"], x["start"] + .01)} for x in rules.sentences(us[kept])]; kept += 1
                 rest = [p for n, u in enumerate(us[kept:], kept) for p in rules.pieces(u, cuts.setdefault(n, {}))]      # the unfinished sentence: only the person sees it

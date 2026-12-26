@@ -79,7 +79,7 @@ not a theme for its interface. What stands is a short animation after sending th
 Constraints:
 
 - An approval given on the phone counts the same as one given in the terminal.
-- Speech becomes text through the streaming recognition of Doubao, OpenAI or Grok, whichever the configuration names; the whole recording is transcribed again only when the
+- Speech becomes text through the streaming recognition of Doubao, OpenAI, Grok or Gemini, whichever the configuration names; the whole recording is transcribed again only when the
   stream broke.
 - The receiving agent does the understanding, on its user's account, and asks back what it does not understand. It gets marks: words, the block of its HTML, taps, and
   pictures its own computer draws. We pay for a model only when the agent cannot be reached at the stop; that model writes

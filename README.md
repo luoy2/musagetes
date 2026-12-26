@@ -22,7 +22,7 @@ Answers go back to the Claude Code or Codex session that asked, and wake it.
 | `config.py` | the state folder, the port and the configuration file |
 | `app.html` | the app: every screen and its logic. It holds no data of its own |
 | `backend.js` | the one object the app talks to: loading, saving, sending, recording, dictation, notifications |
-| `hear.py`, `hear_openai.py`, `hear_grok.py` | speech to text while the person talks, by Doubao, OpenAI or Grok; runs where the speech key is |
+| `hear.py`, `hear_openai.py`, `hear_grok.py`, `hear_gemini.py` | speech to text while the person talks, by Doubao, OpenAI, Grok or Gemini; runs where the speech key is |
 | `probe.js` | added to each report: names its blocks, says where they stand in the page, and records taps, what is on screen and what is looked at |
 | `sw.js`, `manifest.webmanifest`, `icon.png` | the Home Screen app and its notifications |
 | `backend/` | the store, in Postgres: design, schema, contract between the parts, proof |
@@ -39,6 +39,17 @@ With Docker: [docs/self-hosting.md](docs/self-hosting.md).
 ## Install on a Mac
 
 Needs [Homebrew](https://brew.sh), and [Tailscale](https://tailscale.com) signed in on this Mac, with its `tailscale` command, and on the phone.
+
+The service calls `tailscale` too, and an alias of yours does not reach it. See whether it is found:
+
+    env PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c 'command -v tailscale'
+
+If that prints nothing and the app is from Tailscale's own site: Settings, CLI integration, Install Now. Only for the app from the App Store, make a launcher
+instead. What is there already stays:
+
+    (set -C; f="$(brew --prefix)/bin/tailscale" && [ ! -L "$f" ] && printf '#!/bin/sh\nexec env TAILSCALE_BE_CLI=1 /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"\n' > "$f" && chmod +x "$f")
+
+Then install:
 
     brew install uv ffmpeg rsync postgresql@17
     git clone https://github.com/luoy2/musagetes && cd musagetes
@@ -82,11 +93,23 @@ shape of `config.example.json`, and leave out what you have not got. It counts a
 - `keep_sound`, such as `"30d"`, deletes older sound; without it sound stays. What was deleted before it was sent goes in either case.
 - `vision` is called only when a review ends while its agent cannot be reached.
 
-A key is never in the file, only a command that prints it. The examples use 1Password (`op read …`). Without it, copy the key, put it into a file that only you can read, and name `cat ~/.config/musagetes/speech.key` as the command:
+A key is never in the file, only a command that prints it. The examples use 1Password (`op read …`). Without it, a file that only you can read
+does. Paste the line, then copy the key, and only then press Enter. A file that is there already stays: delete it first when the key is a new one.
 
-    (umask 077; pbpaste > ~/.config/musagetes/speech.key)
+One key, for OpenAI, Grok, Gemini or a Doubao account with one API key, is `"key_command": "cat ~/.config/musagetes/speech.key"` in `speech`. With Doubao take
+`app_id_command` and `access_key_command` out then, because those two come first:
 
-Speech is Doubao, OpenAI or Grok, with your own key. The service also reads a whole recording again when the live stream broke.
+    (set -C; umask 077; pbpaste > ~/.config/musagetes/speech.key)
+
+A Doubao account with an app id and an access key has two files. This is for the app id, `"app_id_command": "cat ~/.config/musagetes/speech.app-id"`:
+
+    (set -C; umask 077; pbpaste > ~/.config/musagetes/speech.app-id)
+
+And this for the access key, `"access_key_command": "cat ~/.config/musagetes/speech.access-key"`:
+
+    (set -C; umask 077; pbpaste > ~/.config/musagetes/speech.access-key)
+
+Speech is Doubao, OpenAI, Grok or Gemini, with your own key. The service also reads a whole recording again when the live stream broke.
 
 - **Doubao** (Volcengine), the default, as in `config.example.json`. The account needs its streaming recognition
   (`volc.seedasr.sauc.duration`, or another one named in `speech.stream`). An account with one API key instead of an app id and an access
@@ -98,6 +121,12 @@ Speech is Doubao, OpenAI or Grok, with your own key. The service also reads a wh
 - **Grok**: `"speech": { "vendor": "grok", "key_command": "op read 'op://<vault>/<item>/grok_key'" }`. `model` is optional. It gives the seconds of
   each word and hears by itself which language is spoken, also when it changes; numbers stay as they were spoken, because writing them in figures
   needs one fixed language. $0.20 for an hour of sound, and silence is sent too. Not tried with a real key yet.
+- **Gemini**: `"speech": { "vendor": "gemini", "key_command": "op read 'op://<vault>/<item>/gemini_key'" }`. `model` is optional
+  (`gemini-transcribe-live-1`). It hears by itself which language is spoken. It gives no seconds, so half a second of pause ends a passage, as with OpenAI. Tried with
+  made-up recordings: words appear half a second after they are spoken and stay as they are .7 s after the end of a sentence. About $0.40 for an hour of speech; long silences are skipped.
+  In our test 14 of 158 sentences appeared only after the speaker paused. During continuous speech we showed interim text for up to 21 seconds;
+  the sound is split at about 28 seconds even without a pause.
+  Without billing Google uses what you send to improve its products, and people may read it: turn billing on for the project before you speak about real work.
 
 `speech.ssh` is optional: it names another computer that holds the speech key and makes that call. That
 computer needs `websocket-client` installed for its system `python3`.

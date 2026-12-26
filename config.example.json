@@ -6,7 +6,7 @@
     "app_id_command": "op read 'op://<vault>/<item>/app_id'",
     "access_key_command": "op read 'op://<vault>/<item>/access_key'",
     "stream": "volc.seedasr.sauc.duration",
-    "key_command": "op read 'op://<vault>/<item>/key of openai or grok, when one of them is the vendor'"
+    "key_command": "op read 'op://<vault>/<item>/key of openai, grok or gemini, when one of them is the vendor'"
   },
   "vision": {
     "url": "https://api.openai.com/v1/responses",
