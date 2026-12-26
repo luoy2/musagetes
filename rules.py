@@ -146,10 +146,16 @@ def onward(tap, log, starts):
     if held["type"] != "hold" or held.get("id") != tap.get("id"): return None
     s = next((x for x in starts if x >= at), None); fits = lambda x: x is not None and -1000 <= round(x * 1000) - held["t"] <= 300
     return s if fits(s) else next((x for x in reversed(starts) if at - .5 <= x < at and fits(x)), None)
-def said_rows(utts, log):
-    """The person's words, one row for each stretch about the same place. Only pauses, places and full stops decide; nobody interprets."""
+def open_tap(tap, log, starts):
+    """A tap in a pause, and no word has been heard since: whether it is about what they say next, nobody can tell yet."""
+    ev = [e for e in log.get("events", []) if e["type"] in ("hold", "free", "tap")]; n = next(k for k, e in enumerate(ev) if e is tap); after = ev[n + 1:]
+    if next((e["type"] for e in reversed(ev[:n]) if e["type"] != "tap"), None) != "free" or any(x * 1000 >= tap["t"] for x in starts): return False
+    return not after or after[0]["type"] == "hold" and next(e.get("id") for e in reversed(after) if e["t"] == after[0]["t"]) == tap.get("id")
+def said_rows(utts, log, talking=False):
+    """The person's words, one row for each stretch about the same place. Only pauses, places and full stops decide; nobody interprets.
+    talking: they have not stopped. A tap whose words may still come moves nothing until then: the sentence before it would go there and come back."""
     blocks = log.get("blocks", {}); sec = log.get("sections", {}); taps = [e for e in log.get("events", []) if e["type"] == "tap"]; out = []
-    parts = [apart(u, log) for u in utts]; starts = [p["start"] for ps in parts for p in ps]; to = [(e, onward(e, log, starts)) for e in taps]; todo = []
+    parts = [apart(u, log) for u in utts]; starts = [p["start"] for ps in parts for p in ps]; to = [(e, s) for e in taps if (s := onward(e, log, starts)) is not None or not (talking and open_tap(e, log, starts))]; todo = []
     around = lambda u: [e for e, s in to if s is None and u["start"] - 1 <= e["t"] / 1000 <= u["end"] + .5]
     for u, ps in zip(utts, parts): todo += [(u, ps)] if any(e.get("id") in blocks for e in around(u)) else [(p, [p]) for p in ps]
     for u, ps in todo:
@@ -249,6 +255,7 @@ def settled(i):
     if out["summary"] == out.get("quote"): del out["summary"]                   # nobody changed the words: once is enough
     return out
 HOW = "机主的原话，语音转写，没有模型替你整理：可能有错字、半句话、自言自语，由你来理解和总结。每条 item 是一个标注：quote 是原话，block 是这句开口时鼠标指着（没有鼠标时在屏幕中间）的那块 HTML，说话时点了哪块就是哪块（path 是它在页面里的位置），只是线索，带 placed_by_owner 的除外，那是机主核对时亲手指定的；tapped 是真的点过的；picture 是标出那块的报告截图，需要看画面时再打开。summary 若带 edited_by_owner，是机主改过的话，只有改后的，原话不附；带 by_model，是你当时连不上、模型代写的，和 quote 不符时以 quote 为准。以这封信为准：之前实时听到、这里没有的，是机主删掉的。只有 kind=approve，或原话明确批准了具体一项，才算批准。意思不清、可能做错的，用 musagetes ask 问回来，其余直接做。"
+BACK = "withdrawn 是机主收回的那几条，按 id 认；items 里的都算数，哪怕字和收回的一样。"
 def reply(q, a):
     """One answer, checked: a choice, the owner's words, or `more`: they want the background first."""
     c = a.get("choice"); c = c if c is None else str(c); t = str(a.get("text") or "").strip()[:4000]
@@ -288,7 +295,7 @@ def letter(x, of, files):
     b = dict(x["body"]); rows = b.pop("rows", []); r = b.pop("replaces", None) or []; r = [r] if isinstance(r, str) else r; seen = b.pop("attention", None); back = b.pop("withdrawn", None)
     if back: b["withdrawn"] = [{"id": w["id"], **({"question": q} if (q := w.get("question") or isinstance(w["was"], dict) and w["was"].get("question")) else {}), "was": w["was"] if isinstance(w["was"], str) else next((w["was"][k] for k in ("choice", "text", "summary", "quote", "target") if w["was"].get(k)), "")} for w in back]
     of = of or ("questions" if any("question" in y for y in rows) else "report" if rows else None)
-    if of == "report": kind = "review"; b = {"how": HOW, "items": [y for y in rows if y.get("kind") != "none"], **({"attention": seen if isinstance(seen, dict) else looked(seen)} if seen else {}), **b}
+    if of == "report": kind = "review"; b = {"how": HOW + (BACK if back else ""), "items": [y for y in rows if y.get("kind") != "none"], **({"attention": seen if isinstance(seen, dict) else looked(seen)} if seen else {}), **b}
     elif of:
         ans = [y for y in rows if not y["id"].startswith("note-")]; more = [y["summary"] for y in rows if y["id"].startswith("note-")]
         back = [w for w in b.pop("withdrawn", []) if not (w["id"].startswith("note-") and "question" not in w and w["was"] in more)]             # taken back and said again in the same words: a remark has no id here, and what stands must not read as taken back

@@ -30,12 +30,12 @@ Black, white and grey.
 - **A tap sends, stopping does not.** Dictated words stay in the field like typed ones, and 「确定」 beside them sends them. It always has its place, so it never comes up under the finger that stops, and the red button does not move from
   the first tap to the last word: the words grow downwards. No keyboard opens. The field stands open again wherever they come back to words that were not sent. On the check page 「发送」 still follows, and
   a stop adds the words there. After an act
-  「撤回」 stands at the lower right for six seconds with a line that runs out, and goes when they open something else. A correction in which
+  「撤回」 stands at the lower right for six seconds with a line that runs out, and goes when they open something else. Where rows and a field stand, on the check page and among what is done, it has a strip of its own: it covers nothing, and nothing moves when it comes or goes. A correction in which
   nothing was changed closes by itself: on Esc, on a tap beside it, on leaving. What was tapped, changed or
   sent stands among what is done at once, not when the list is read the next time, and stands there once, also a finished report they spoke about; that the agent hears of it a minute later is nowhere said.
 - **What was said is checked on one page**: one row for each thing, changed by tapping it, deleted at its
   right, with a question and its answers inside the row where something is unclear. Rows appear while they are written. Below
-  them a field for one more remark, 「原文」 at the top, 「发送」 as the only black button. With no row left it says 「没有意见」.
+  them a field for one more remark, 「原文」 at the top, 「发送」 as the only black button. With no row left it says 「没有意见」. What was sent says that only when they tapped it: who takes back all they said has the field in front of them and writes on.
 - **A remark shows what it is about**: a picture of the
   block as it looked while they spoke, a chart as a chart, a table row under the names of its columns. Picture left and words
   right where there is room, else one above the other; several remarks about one block share its picture. A tap leads to the

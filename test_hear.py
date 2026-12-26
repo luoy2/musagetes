@@ -237,9 +237,9 @@ class Grok(Case):
         try: self.assertEqual(self.tuned(self.sound((1.2, 0)), "h.BACK = .01; h.websocket.WebSocket.send_close = lambda *a: open('/nobody/there')")[-1], {"error": "Grok closed early 1011 broken"})
         finally: f.close()
     def test_silence_is_not_sent_again_and_is_no_failure(self):
-        f = self.far(life=4); b = self.sound((30, None), (1.2, 0), (9, None)); p = listen.hearing([], pace=100)
+        f = self.far(life=4); b = self.sound((38, None), (1.2, 0), (9, None)); p = listen.hearing([], pace=100)
         for at in range(0, len(b), 8000): p.stdin.write(b[at:at + 8000]); p.stdin.flush(); time.sleep(.005)                      # as it comes from somebody who reads and says nothing
-        self.check(f, json.loads(p.communicate()[0].splitlines()[-1])["utterances"], (0, 30)); self.assertGreater(len(f.heads), 5); self.assertLess(sum(map(len, f.got)) / 32000, 46)
+        self.check(f, json.loads(p.communicate()[0].splitlines()[-1])["utterances"], (0, 38)); self.assertGreater(len(f.heads), 5); self.assertLess(sum(map(len, f.got)) / 32000, 54)
         self.assertEqual(self.hear(self.sound((9, None)))[-1], {"utterances": [], "last": True}); n = len(f.heads); self.assertEqual(self.hear(b""), [{"fed": True}, {"utterances": [], "last": True}]); self.assertEqual(len(f.heads), n)
     def test_noise_that_was_found_empty_is_not_sent_again(self): f = self.far(life=4, hollow=True); self.assertEqual(self.hear(self.sound((20, None), noise=300))[-1], {"utterances": [], "last": True}); self.assertLess(sum(map(len, f.got)) / 32000, 25)
     def test_another_language_in_the_middle(self):

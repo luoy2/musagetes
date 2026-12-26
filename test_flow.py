@@ -142,6 +142,14 @@ class Flow(Base):
         t = time.time(); self.assertEqual([i["summary"] for i in self.wait()], ["标题改短一点。", "还有一条。"]); self.assertLess(time.time() - t, 5)
     def test_what_is_said_after_sending_is_a_new_letter(self):
         s = self.record(); self.post("finish/" + s); self.wait(); self.send(); self.said = [SAID[1], {"start": 8, "end": 9, "text": "还有一条。"}]; [self.post(f"chunk/{s}/audio/{i}", b"x") for i in (2, 3)]; self.post("finish/" + s); self.wait(); self.assertEqual(words(self.send()), ["还有一条。"])
+    def test_the_agent_is_not_told_a_place_while_a_tap_is_open(self):
+        """Found by the review: they said a sentence, tapped the next passage and were silent. The agent was told the first place, and never the one that the letter names."""
+        ev = [(6583, "hold", "a"), (13086, "free", None), (13213, "tap", "b")]; looks = {"duration": 18000, "blocks": {"a": "甲", "b": "乙"}, "paths": {"a": "h1", "b": "p"}, "events": [{"t": t, "type": k, "id": i} for t, k, i in ev]}
+        w = [{"start": 6.4, "end": 13.24, "text": "补上退订的人。"}, {"start": 14.61, "end": 18.74, "text": "减量太抠门了。"}]; job = worker.Job.__new__(worker.Job); job.who, job.rid, job.run, sent = None, "r", "x", []; state = {"heard": w[:1], "looks": looks}
+        with mock.patch.object(store, "state", lambda *_: state), mock.patch.object(store, "tell_live", lambda who, rid, run, marks: sent.append(marks) or marks[-1]["end"]):
+            self.assertEqual((job.tell(0), sent), (0, []))                                                                                # it waits
+            state.update(heard=w, looks={**looks, "duration": 30000, "events": looks["events"] + [{"t": 14742, "type": "hold", "id": "b"}]}); self.assertEqual((job.tell(0), [m["block"]["path"] for m in sent[0]]), (18.74, ["h1", "p"]))                 # they spoke on
+            sent.clear(); state.update(heard=w[:1], looks=looks); self.assertEqual((job.tell(0, True), [m["block"]["path"] for m in sent[0]]), (13.24, ["p"]))                  # they stopped there
     def test_the_agent_hears_the_words_while_they_are_said_and_acts_on_the_letter(self):
         self.live(True); looks = {"duration": 9000, "blocks": {"b": "标题在这里"}, "paths": {"b": "main > h2"}, "events": [{"t": 0, "type": "look", "id": "b"}]}; self.early = [SAID[0]]; s = self.record(looks=looks); sql("update recording set started_at = now() - interval '16 s' where id = %s", s)
         for _ in range(100):
@@ -490,6 +498,15 @@ class Minute(Base):
         self.agent("got", ids=[l[0]["id"]]); self.tid = self.report(); a = said(); self.post("correct/" + self.tid, {a: None}); self.later(60); self.assertEqual((self.notices(), self.agent("read")["letters"]), ([], []))
         self.assertEqual((self.card("docs")["stage"], self.card("letters"), self.draft()["stage"]), (None, None, None)); self.assertEqual(self.phone("GET", "/api/archive?words=" + urllib.parse.quote("标题改短"))["entries"].count(self.tid), 0)      # the report waits again
         said(); self.assertEqual([[x["text"] for x in e["rows"]] for e in self.shown("letters") if e["todo"] == self.tid], [["标题改短一点。"]]); self.later(60); self.assertEqual(len(self.notices()), 1); l = self.agent("read")["letters"][0]; self.assertFalse({"changed", "withdrawn", "replaces"} & set(l))
+    def test_they_write_on_after_all_of_it_was_taken_back(self):
+        """The eighth trial: the last remark was deleted within its minute, and the page had no field any more. When the minute is over the report waits again, and what they then write goes out all the same."""
+        said = lambda: (i := self.heard(), self.post("send/" + self.tid, {"shown": [x["id"] for x in i]}))[0][0]["id"]
+        a = said(); self.fix(self.tid, {a: None}); self.assertEqual((self.told(), self.card("docs")["stage"]), ([], None))
+        self.fix(self.tid, {"note-7": "换个说法"}); self.assertEqual((self.card("docs"), [[x["text"] for x in e["rows"]] for e in self.shown("letters") if e["todo"] == self.tid]), (None, [["换个说法"]])); l = self.told(); self.assertEqual([words(x) for x in l], [["换个说法"]]); self.assertFalse({"changed", "withdrawn", "replaces"} & set(l[0]))      # they had stayed on that page and wrote on
+        self.tid = self.report(); a = said(); self.fix(self.tid, {a: None}); self.fix(self.tid, {"note-7": "换个说法"}); self.assertEqual([words(x) for x in self.told()], [["换个说法"]]); q = self.ask("a"); self.fix(q, {"note-1": "x"}, 404)                    # the same within the minute. Questions have to be answered first
+        self.tid = self.report(); self.fix(self.tid, {"note-1": "x"}, 409); self.assertEqual(self.card("docs")["stage"], None); self.heard(); self.fix(self.tid, {"note-1": "x"}, 404)                                                      # nothing was said about it yet; and what is being checked is added to there
+        i = self.wait()[0]["id"]; self.post("edit/" + self.tid, {i: {"gone": True}}); self.post("drop/" + self.tid); self.assertEqual(self.card("docs")["stage"], None); self.fix(self.tid, {"note-1": "x"}, 409)      # corrected and thrown away: nothing of it was ever on its way
+        self.post("verdict/" + self.tid, {"verdict": "none", "log": LOOKS}); self.post("undo/" + self.tid, {}); self.fix(self.tid, {"note-1": "先等等"}); self.assertEqual([words(x) for x in self.told()], [["先等等"]])
     def test_it_is_among_what_is_done_at_once_and_only_once(self):
         t, d = self.ask("ab"), self.report(title="上线说明", approve="上线"); self.pick(t, "今天"); self.post("verdict/" + d, {"verdict": "approve", "log": LOOKS}); find = lambda i, q="": [x for x in self.phone("GET", "/api/archive" + q)["entries"] if x.get("todo") == i]
         for _ in range(2):
@@ -523,6 +540,13 @@ class Minute(Base):
         """Found by test_random. A remark on questions has no id in the letter: the same words stood there as said and as taken back."""
         t = self.ask("ab"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"note-1": "改主意了"}); self.told(); self.undo(t, i); self.fix(t, {"note-2": "改主意了"}); l = self.told(); self.assertEqual([(x["kind"], x["remarks"], x.get("withdrawn"), "replaces" in x) for x in l], [("remark", ["改主意了"], None, True)])
         self.undo(t, self.fix(t, {"note-3": "别的"})); self.fix(t, {"note-2": None, "note-4": "再说一句"}); l = self.told(); self.assertEqual([(x["remarks"], [w["was"] for w in x["withdrawn"]]) for x in l], [(["再说一句"], ["改主意了"])])
+        # over a report everything has an id: the letter names what was taken back, and says how to read the same words twice
+        c = self.said_and_sent(); a = c["items"][0]["id"]; self.assertNotIn("withdrawn", c["how"]); self.agent("got", ids=[c["id"]]); self.fix(self.tid, {a: None, "note-5": c["items"][0]["quote"]}); l = self.told()[0]
+        self.assertEqual((words(l), [w["id"] for w in l["withdrawn"]], [x["id"] for x in l["items"]]), ([c["items"][0]["quote"]], [a], ["note-5"])); self.assertIn("items 里的都算数", l["how"])
+    def test_no_comment_is_said_of_the_letter_it_stands_in(self):
+        """Found by the review: they had no comment, spoke about it later all the same, and took that back. The second letter is not the one that said it."""
+        silent = lambda: [e["silent"] for e in self.shown("letters") if e["todo"] == self.tid]; self.post("verdict/" + self.tid, {"verdict": "none", "log": LOOKS}); self.assertEqual(silent(), [True]); self.told(); self.assertEqual(silent(), [True])
+        c = self.said_and_sent(); self.agent("got", ids=[c["id"]]); self.assertEqual(sorted(silent()), [False, True]); self.fix(self.tid, {c["items"][0]["id"]: None}); self.told(); self.assertEqual(self.shown("letters")[0]["silent"], False)
     def test_what_was_deleted_before_anybody_was_told_is_not_told_later(self):
         self.said = [{"start": 1, "end": 3, "text": "删掉整个数据库"}, {"start": 9, "end": 11, "text": SAID[1]["text"]}]; a, b = [i["id"] for i in self.heard()]; self.post("send/" + self.tid, {"shown": [a, b]}); self.fix(self.tid, {a: None}); l = self.told(); self.assertEqual([words(x) for x in l], [["标题改短一点。"]])
         self.later(3600); self.fix(self.tid, {"note-1": "还有一句"}); m = self.told(); self.assertEqual([(words(x), x["replaces"]) for x in m], [(["标题改短一点。", "还有一句"], l[0]["id"])]); self.assertFalse({"withdrawn", "replaces_too"} & set(m[0]))
@@ -617,6 +641,13 @@ class Words(unittest.TestCase):
         self.assertEqual([x[:2] for x in at(us[:2], *ev[:5])], [("费用。", "a"), ("这里。", "b")]); self.assertEqual([x[:2] for x in at(us, *ev)], [("费用。这里。", "a"), ("批准。", "b")])            # the last row may go back to the one above it
         us = [(1, 3, "标题改短。"), (4.6, 4.9, "删掉。"), (7.1, 8.2, "保留日期。")]; ev = (1.1, "hold", "a"), (3.3, "free", ""), (3.41, "tap", "b"), (3.92, "look", "c"), (6.75, "look", "b"), (7.17, "hold", "b")
         self.assertEqual([x[1] for x in at(us, *ev)], ["b", "c", "b"]); self.assertEqual([x[1] for x in at(us[:2], *ev[:4])], ["b", "c"])            # something was said in between: what stands already stays
+    def test_a_tap_whose_words_may_still_come_moves_nothing(self):
+        """The eighth trial: while they spoke on, the frame of the sentence before went to the passage they had just tapped, and came back when the next words were understood."""
+        us = [{"start": 6.4, "end": 13.24, "text": "补上退订的人。"}, {"start": 14.61, "end": 18.74, "text": "减量太抠门了。"}]; ev = [{"t": t, "type": k, "id": i} for t, k, i in ((6583, "hold", "a"), (13086, "free", None), (13213, "tap", "b"), (14742, "hold", "b"), (18606, "free", None), (18866, "tap", "a"))]
+        at = lambda n, k, talking=True, more=(): [r["block_id"] for r in rules.said_rows(us[:n], {"blocks": {"a": "", "b": "", "c": ""}, "duration": 30000, "events": [*ev[:k], *more]}, talking)]
+        self.assertEqual([at(1, k) for k in (2, 3, 4)], [["a"]] * 3); self.assertEqual([at(2, k) for k in (4, 5, 6)], [["a", "b"]] * 3)
+        self.assertEqual((at(1, 3, False), at(2, 6, False)), (["b"], ["a"]))                                                              # they stopped there: they showed what they had meant
+        self.assertEqual(at(1, 3, more=[{"t": 14742, "type": "hold", "id": "c"}]), ["b"]); self.assertEqual(at(1, 1, more=[{"t": 9000, "type": "tap", "id": "b"}]), ["b"])      # they spoke on somewhere else; in the middle of a sentence
     def test_a_pause_inside_a_sentence_is_kept_with_its_time(self):
         u = {"start": 1, "end": 4, "text": "标题改短，页脚删掉。"}; ws = lambda gap: [[1, 1.4, "标题"], [1.4, 2, "改短"], [2 + gap, 3, "页脚"], [3, 4, "删掉"]]
         self.assertEqual(rules.sentences({**u, "words": ws(.6)}), [{"start": 1, "end": 4, "text": u["text"], "cuts": [[5, 2.6]], "exact": True}]); self.assertNotIn("cuts", rules.sentences({**u, "words": ws(.3)})[0]); self.assertNotIn("cuts", rules.sentences(u)[0])

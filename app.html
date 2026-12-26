@@ -339,6 +339,8 @@ time{font-variant-numeric:tabular-nums}
 @keyframes drain{to{transform:scaleX(0)}}
 #app[data-page=home]:has(.idle) #takeBack{bottom:max(12px,env(safe-area-inset-bottom))}
 #app[data-page=question] #takeBack{bottom:max(10px,env(safe-area-inset-bottom))}
+main.room{margin-bottom:calc(64px + env(safe-area-inset-bottom))}          /* #takeBack has a place of its own there, see strip */
+#workspace:has(footer)>main.room{margin-bottom:64px}
 @media(prefers-reduced-motion:reduce){#takeBack{animation:none}}
 @media(min-width:600px){
  footer:has(#subject){grid-template-columns:minmax(50px,1fr) fit-content(65%) auto minmax(50px,1fr);gap:16px}
@@ -627,7 +629,7 @@ function unfold(){
 }
 wide.onchange=()=>{if(v.page==='home'){v.scroll=mainScroll();render()}else{besideReport();scheduleRead()}}
 const outline=d=>JSON.stringify([d.surveys.map(s=>s.questions.map(q=>[q.id,q.saved])),d.docs.map(x=>[x.id,x.stage,x.silent,x.count]),doneMark(d.done)])
-const doneMark=d=>JSON.stringify(d.entries.map(x=>[x.id,x.title,x.picked,x.unread,x.page,x.editable,x.rows]))
+const doneMark=d=>JSON.stringify(d.entries.map(x=>[x.id,x.title,x.picked,x.unread,x.page,x.editable,x.silent,x.rows]))
 let outlined=''
 const surveysOf=o=>o&&JSON.stringify(JSON.parse(o)[0])
 // What arrives while a task is open joins the list. The open task stays as it is.
@@ -800,11 +802,11 @@ function follow(){
  for(const {letter:l,pad:state,problem} of [v,...stack]){
   const x=l?.editable&&!past.entries.some(x=>x.id===l.id)&&past.entries.find(x=>x.editable&&x.todo===l.todo)
   if(!x)continue
-  if(said(x.rows)!==said(state.rows)){
+  if(said(x.rows)!==said(state.rows)||!x.silent!==!l.silent){
    if(past.wrote!==wrote||busy||pending||capture||offered||problem||state.editing||state.note.trim())continue
    l.rows=x.rows;state.rows=x.rows.map(r=>({...r}));delete l.gone;other||=l===at.letter
   }
-  Object.assign(l,{id:x.id,left:x.left,asker:x.asker})
+  Object.assign(l,{id:x.id,left:x.left,asker:x.asker,silent:x.silent})
  }
  return other
 }
@@ -1830,7 +1832,7 @@ const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')
 const asRow=i=>({id:i.id,text:i.summary||i.quote,ask:i.ask&&!i.quote&&i.start!=null?say`${clock(i.start)} 那句没听清，说的是什么？`:i.ask,answer:i.answer,approve:i.kind==='approve'&&!i.ask,block:i.block_id,end:i.end,place:i.place,path:i.path,section:i.section})
 function checkPage(){
  const d=v.doc,ready=d.stage==='ready'
- return bar(d.title,btn('view',say`原文`,'link'))+'<main aria-label="'+say`核对意见`+'"'+(d.stage==='working'&&!rows().length?' class="bare"':'')+'><div id="lines" aria-live="polite">'+rows().map(row).join('')+'</div>'+
+ return bar(d.title,btn('view',say`原文`,'link'))+'<main aria-label="'+say`核对意见`+'"'+(d.stage==='working'&&!rows().length?' class="bare"':d.stage==='ready'?' class="room"':'')+'><div id="lines" aria-live="polite">'+rows().map(row).join('')+'</div>'+
   (ready?editor('add',v.pad.note,say`补充一句`,say`添加`):d.stage==='working'?thinking():'')+'</main>'+warning()+
   (d.stage==='failed'?'<div class="error" role="status">'+esc(stops.get(d.id)?.error||say`没转成文字，录音还在`)+'</div>'+footer(circle('drop','trash',say`丢弃录音`)+(stops.get(d.id)?.late?'':primary('retryDraft',say`重试`))+recorder('more')):
    footer((ready&&v.fetched&&!rows().length?circle('drop','trash',say`丢弃录音`):'')+(ready?primary('send',''):'')+recorder('more')))
@@ -1905,9 +1907,9 @@ function sendDraft(){
 const resend=a=>a?.name?say`原来的回答会被覆盖，并重新发给 ${esc(a.name)}。`:!a?.program?say`原来的回答会被覆盖，并重新发给当时提问的 agent。`:a.folder?say`原来的回答会被覆盖，并重新发给 ${esc(a.folder)} 里的 ${esc(a.program)}。`:say`原来的回答会被覆盖，并重新发给原来的 ${esc(a.program)}。`
 function letterPage(){
  if(unread()&&!v.problem)return bar(v.letter.title)+'<main class="bare">'+say`正在读取…`+'</main>'
- return bar(v.letter.title,v.doc?btn('view',say`原文`,'link'):undefined)+'<main>'+rows().map(answered).join('')+(rows().length?'':'<p class="zero sub">'+say`没有意见`+'</p>')+
-  (v.letter.editable&&!v.letter.gone?editor('add',v.pad.note,say`补充一句`,say`添加`):'')+'</main>'+warning()+(v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+
-  (v.again?footer('<span id="subject" role="alert">'+resend(v.letter.asker)+'</span>'+btn('keep',say`取消`,'secondary')+primary('overwrite',say`覆盖并重发`)):v.letter.final?footer(btn('share',icon('export')+say`分享`,'secondary')):'')          // gone: all of it was taken back before anybody was told, and the task waits again
+ return bar(v.letter.title,v.doc?btn('view',say`原文`,'link'):undefined)+'<main'+(v.letter.editable?' class="room"':'')+'>'+rows().map(answered).join('')+(!rows().length&&v.letter.silent?'<p class="zero sub">'+say`没有意见`+'</p>':'')+
+  (v.letter.editable&&!(v.letter.gone&&v.letter.kind==='answers')?editor('add',v.pad.note,say`补充一句`,say`添加`):'')+'</main>'+warning()+(v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+
+  (v.again?footer('<span id="subject" role="alert">'+resend(v.letter.asker)+'</span>'+btn('keep',say`取消`,'secondary')+primary('overwrite',say`覆盖并重发`)):v.letter.final?footer(btn('share',icon('export')+say`分享`,'secondary')):'')          // gone: all of it was taken back before anybody was told, and the task waits again: questions are answered first, about a report they can write on
 }
 function render(){
  clearTimeout(pollTimer)
@@ -1948,6 +1950,7 @@ function render(){
  besideReport()                                          // before anything is measured: the words get half the width
  for(const field of app.querySelectorAll('.editor textarea'))sizeField(field)
  if($('main'))$('main').scrollTop=v.scroll||0
+ strip();stripped.disconnect();if($('main.room'))stripped.observe($('main.room'))
  showMarks();cover()
  if(v.page==='check'&&v.fetched||v.letter)void drawShots()
  if(unread()&&!v.problem&&!v.fetching)fetchQuestions(v)
@@ -1974,6 +1977,12 @@ async function finished(reviews,delay=0){
 
 // For a few seconds the last act can be taken back. undo: tells the service; then: opens what it was about.
 const takeBack=$('#takeBack')
+// 撤回 stands in the strip that main.room leaves below itself, whatever comes under it: it covers nothing, and nothing moves when it comes or goes.
+function strip(){
+ const room=$('main.room')
+ takeBack.style.bottom=room?app.getBoundingClientRect().bottom-room.getBoundingClientRect().bottom-54+'px':''
+}
+const stripped=new ResizeObserver(strip)
 takeBack.innerHTML=icon('arrow-counter-clockwise')+say`撤回`+'<i></i>'
 let offered=null,offerTimer
 function offer(undo,then){
@@ -2122,7 +2131,7 @@ app.onclick=async e=>{
  case 'more-past':past.again();renderLibrary();break
  case 'tale':turnPage();break
   case 'take':take(key);break
- case 'notify':backend.subscribe().then(()=>backend.notices()).catch(()=>'failed').then(n=>{notice=n;renderLibrary()});break
+ case 'notify':backend.subscribe().then(ok=>backend.notices().then(n=>!ok&&n==='ask'?'failed':n)).catch(()=>'failed').then(n=>{notice=n;renderLibrary()});break       // the question of the system was closed without an answer
  case 'exit':home();break
  case 'back':back();break
  case 'letter':{

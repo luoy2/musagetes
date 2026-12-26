@@ -261,8 +261,12 @@ def done(c, words=None, tag=None, before=None, todo=None):
             for k, r, s in sorted(mine, key=lambda x: order.get(x[0], -1)):
                 if s and s.get("kind") != "none": b = s.get("block") or r.get("block") or {}; out.append({"id": k, "text": say("批准：{0}", s["target"]) if s.get("target") and s.get("summary") == "批准：" + s["target"] else s.get("summary") or s.get("quote") or s.get("text") or "", "approve": s.get("kind") == "approve", "more": None, **({"path": b["path"], "place": b.get("text")} if b.get("path") else {})})
         have = {x["id"] for x in out}; return out + [{"id": k, "text": i["stands"]["summary"], "approve": False} for k, i in its.items() if asked(l) and i["source"] == "typed" and i["stands"] and k not in have]
+    def silent(l):
+        """They said that they have no comment, in this letter. No rows alone may also be: they took back all of it."""
+        its = items.get(l["todo_id"], {}) if l["latest"] else {}; told = {r.get("id"): r for r in l["body"]["rows"]}
+        return any(s and s.get("kind") == "none" for s in [*(its[k]["stands"] if k in its else r for k, r in told.items()), *(i["stands"] for k, i in its.items() if k not in told and not i["sent"])])
     return {"entries": [{"id": l["id"], "title": l["title"], "at": when(l["at"]), "added": when(l["at"]), "kind": "product", "unread": l["unread"], "page": l["page"]} if l["kind"] == "product" else
-                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "review", "rows": rows(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": (a := l["asker"] or {}).get("name") or a.get("id"), "asker": asker(a), "final": bool(l["final"])} for l in ls],
+                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "review", "rows": rows(l), "silent": silent(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": (a := l["asker"] or {}).get("name") or a.get("id"), "asker": asker(a), "final": bool(l["final"])} for l in ls],
             "next": f"{ls[-1]['at'].isoformat()}~{ls[-1]['id']}" if more else None}
 class Words(HTMLParser):
     """What a person can read in a page. Words that only look different go on without a space, as they are read: 不<b>上</b>线."""
@@ -351,7 +355,7 @@ def change(who, t, changes, request=None, page=None):
     """The person changes what was sent, or waits to be: {row id: new words, an answer as the phone gives it, null to take it back, or false to leave it as it was sent}. undo() with the same request puts it back."""
     with held(who, t) as (c, d, items):
         if request and c.execute("select 1 from act where request_id = %s and todo_id = %s", (request, t)).fetchone(): return      # a retry after a lost reply
-        if not d["letter"] and not d["held"]: raise KeyError(t)
+        if not d["letter"] and not d["held"] and (d["type"] != "report" or d["stage"]): raise KeyError(t)          # a report that waits again: all of it was taken back within its minute, and they write on
         rows, said, edits = {}, {}, {}; back = [k for k, v in changes.items() if v is False]
         for k, v in changes.items():
             i = items.get(k)
@@ -410,7 +414,7 @@ def put_piece(who, rid, n, data):
 def looks(who, rid, log):
     """What was on the screen. Tells the phone what was said about which block, up to a few seconds ago."""
     with tx(who) as c: r = one(c, "select status, heard from recording where id = %s", rid); r["status"] != "discarded" and c.execute("update recording set looks = %s where id = %s and status <> 'discarded'", (J(log), rid))
-    return shown(rules.said_rows(rules.sure(r["heard"], log), log))
+    return shown(rules.said_rows(rules.sure(r["heard"], log), log, True))
 def shown(rows): return [{"start": r["start"], "end": r["end"], "id": r["block_id"], "text": r["quote"]} for r in rows if r["block_id"]]
 def begin(who, rid, pieces=None, why="person"):
     with tx(who) as c: r = do(c, "stop_recording", rid, pieces, why)
@@ -435,7 +439,7 @@ def hearing(who, rid, log):
     if saying: x = saying[-1]; x["end"] = max(x["end"], min(x["end"] + 1, log["duration"] / 1000))      # the words are a second behind the voice: a tap right now belongs to them
     us = said + saying
     if not us: return {"rows": [], "from": 0, "to": 0}
-    return {"rows": shown(rules.said_rows(us, log)[r["n"] > len(said):]), "from": max(0, us[0]["start"] - 1.5), "to": us[-1]["end"] + 1}                 # the first row may have begun earlier: the log has it
+    return {"rows": shown(rules.said_rows(us, log, True)[r["n"] > len(said):]), "from": max(0, us[0]["start"] - 1.5), "to": us[-1]["end"] + 1}                 # the first row may have begun earlier: the log has it
 
 # ---------- the worker ----------
 def in_turn(who, rid, most=15):

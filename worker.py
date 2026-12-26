@@ -63,6 +63,7 @@ class Job:
         """The words on their way to the agent while the person still talks. The database lets one message through in 15 s."""
         s = store.state(self.who, self.rid); ws = [w for w in s["heard"] if w["start"] >= upto]
         rows = rules.said_rows(ws if last else rules.sure(ws, s["looks"]), s["looks"])
+        if not last and rows != rules.said_rows(rules.sure(ws, s["looks"]), s["looks"], True): return upto                # they have just tapped something else, and it may be about what they say next. What is told cannot be put right
         return store.tell_live(self.who, self.rid, self.run, [{"start": r["start"], "end": r["end"], **rules.mark(r)} for r in rows]) if rows else upto
     def unheard_in_file(self, s):
         """A program before 007 put away what nobody had understood as well. Which seconds of the file those pieces are, nobody can tell any more."""

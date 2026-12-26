@@ -75,7 +75,7 @@ class Said(unittest.TestCase):
         """While they talk the rows are made again and again, from what has come so far. Only the last one can still change, or go back to the one above it."""
         said = cut(us); whole = rules.said_rows(said, log)
         for n in range(1, len(said)):
-            to = said[n - 1]["end"] * 1000 + 1000; now = rules.said_rows(said[:n], {**log, "events": [e for e in log["events"] if e["t"] <= to], "duration": to}); had = [(r["quote"], r["target"]) for r in now[:-1]]; then = [(r["quote"], r["target"]) for r in whole[:len(had)]]
+            to = said[n - 1]["end"] * 1000 + 1000; now = rules.said_rows(said[:n], {**log, "events": [e for e in log["events"] if e["t"] <= to], "duration": to}, True); had = [(r["quote"], r["target"]) for r in now[:-1]]; then = [(r["quote"], r["target"]) for r in whole[:len(had)]]
             if had and then[-1] != had[-1] and then[-1][0].startswith(had[-1][0]): then[-1] = (had[-1][0], then[-1][1])                           # a last row that goes back to the one above it: that one grows and stays where it is
             self.assertEqual(had, then)
 
@@ -86,7 +86,7 @@ ACT = st.one_of(st.tuples(st.just("answer"), POINT, CHOICE), st.tuples(st.just("
 class Person:
     def __init__(self, test):
         self.t, self.n = test, itertools.count(1); test.me = "claude:" + str(uuid.uuid4()); test.agent("wait", process="p", take=True); self.q, self.r = test.ask("ab"), test.report(approve="上线")
-        self.now, self.sent = {self.q: {}, self.r: {}}, {self.q: {}, self.r: {}}; self.done, self.last, self.never, self.over = [], {}, set(), False; self.known = False               # sent: what the agent was told
+        self.now, self.sent = {self.q: {}, self.r: {}}, {self.q: {}, self.r: {}}; self.done, self.last, self.never, self.over = [], {}, set(), False; self.known = self.begun = False               # sent: what the agent was told
         self.me, self.them = (f"studio/x{uuid.uuid4().hex[:8]}" for _ in range(2)); test.agent("name", name=self.me)
         self.view, self.held = {self.q: {}, self.r: {}}, {}                                                                                 # what an agent knows that goes by its letters alone
     def post(self, path, body, code=200):
@@ -97,6 +97,7 @@ class Person:
     def set(self, t, k, new, i=None):
         self.now[t].pop(k, None); self.last[t, k] = i
         if new: self.now[t][k] = new
+        self.begun = self.begun or t == self.r                                   # also when all of it is taken back again: they write on
     def answer(self, q, choice):
         """Only a question that is open, or whose answer still waits for its minute, is answered so. See `change`."""
         if self.sent[self.q].get(q) or not choice and not self.now[self.q].get(q): return
@@ -123,7 +124,7 @@ class Person:
         if have: t, k = have[n % len(have)]; self.correct(t, k, text and ("answer" if t == self.q and k in "ab" else "note", text))
     def add(self, q, text):
         t = self.q if q else self.r
-        if any(v[0] != "none" for v in self.now[t].values()): self.correct(t, f"note-{next(self.n)}", ("note", text))
+        if not q and self.begun or any(v[0] != "none" for v in self.now[t].values()): self.correct(t, f"note-{next(self.n)}", ("note", text))
     def correct(self, t, k, new):
         was = self.now[t].get(k); i = self.post("correct/" + t, {k: new and ({"text": new[1]} if new[0] == "answer" else new[1])}); self.set(t, k, new, i); self.done.append((i, t, k, was))
     def undo(self, n):
