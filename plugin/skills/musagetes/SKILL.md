@@ -45,7 +45,7 @@ description: Put an HTML report or a question on the owner's phone and get the a
   - `changed`: answers they changed after sending. Undo what you did on the old one, or say why you cannot.
   - `withdrawn`: the answers listed there are taken back, and nothing takes their place.
   - `no_comment`: they looked and had nothing to say. It is not an approval.
-  - `replaces`: this letter takes the place of that earlier one. `instead_of`: you asked for an old id and this is its newest letter.
+  - `replaces`: this letter takes the place of that whole earlier one. What stands here counts, a remark as often as it stands here. `instead_of`: you asked for an old id and this is its newest letter.
   - `given_to`: another session had this letter before you. Check first whether the work is done.
   - `sound_missing`: so many pieces of the recording never arrived. Something they said may not be here.
 - To get letters from colleagues, first take a name and say what you work on: `musagetes name studio/<your role>`, then

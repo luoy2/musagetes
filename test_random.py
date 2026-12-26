@@ -144,7 +144,10 @@ class Person:
             rows = {x["id"]: ("answer", x["choice"] or x["text"]) for x in l.get("answers", [])}; rows.update({x["id"]: (x["kind"], x.get("summary") or x["quote"]) for x in l.get("items", [])}); rows.update({f"remark {l['id']} {n}": ("note", x) for n, x in enumerate(l.get("remarks", []))})
             if l.get("no_comment"): rows["tap"] = ("none", "")
             v.update(rows); self.held[l["id"]] = list(rows)
-            for w in l.get("withdrawn", []): t.assertNotIn(w["id"], rows); v.pop(w["id"] if w["id"] in v else next((k for k, x in v.items() if k.startswith("remark") and w["id"].startswith("note-") and x[1] == w["was"]), None), None)
+            for w in l.get("withdrawn", []):
+                t.assertNotIn(w["id"], rows); same = lambda d: next((k for k, x in d.items() if k.startswith("remark") and w["id"].startswith("note-") and x[1] == w["was"]), None)
+                if w["id"].startswith("note-"): t.assertNotIn(w["was"], l.get("remarks", []))                                          # it has no id here: the same words cannot stand and be taken back
+                if gone.pop(same(gone), None) is None: v.pop(w["id"] if w["id"] in v else same(v), None)                              # it went with the letter this one replaces, or it stands in another
         plain = lambda d: sorted(("note", v[1]) if k.startswith(("note-", "remark")) else (k, *v) for k, v in d.items() if v[0] != "none" or len(d) == 1)           # "no comment" beside a comment is none
         for d in (self.q, self.r): t.assertEqual(plain(self.view[d]), plain(self.now[d]))
         same = [d for d in (self.q, self.r) if self.sent[d] == self.now[d]]; t.assertEqual([l["title"] for l in mine if (self.q if l["title"] == "问" else self.r) in same], [])                      # done and taken back is as if not done
@@ -155,6 +158,11 @@ class Done(test_flow.Base):
     def test_whatever_they_do_the_agent_knows_what_they_last_said(self, acts):
         p = Person(self)
         for a, *with_ in [*acts, ("wait",)]: getattr(p, a)(*with_)
+    def test_the_same_remark_twice_and_one_taken_back(self):
+        """Found by reading: in two letters, and in one."""
+        for acts in ([("add", True, "先别"), ("wait",), ("add", True, "先别"), ("wait",), ("undo", 1)], [("add", True, "先别"), ("add", True, "先别"), ("wait",), ("undo", 1)], [("add", True, "先别"), ("wait",), ("undo", 0), ("add", True, "先别")]):
+            p = Person(self)
+            for a, *with_ in [("answer", "a", "今天"), ("wait",), *acts, ("wait",)]: getattr(p, a)(*with_)
 class Sound(test_flow.Sound):
     @tries(12)
     @given(st.data())

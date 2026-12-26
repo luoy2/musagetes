@@ -28,6 +28,7 @@ class Release(unittest.TestCase):
             with contextlib.redirect_stdout(o): self.r.main(list(a))
         except SystemExit as e: return o.getvalue() + str(e.code), True
         return o.getvalue(), False
+    def heavy(self): return [c for c in self.checks if "history" not in c]
     def there(self): return REAL(["git", "rev-parse", "main"], cwd=self.t / "origin", capture_output=True, text=True).stdout.strip()
     def test_a_service_launchd_does_not_know_is_found_before_anything_is_merged(self):
         self.work(); self.there_is = False; was = self.git("rev-parse", "main"); said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertIn("service", said); self.assertEqual((self.git("rev-parse", "main"), self.began, self.checks), (was, [], []))
@@ -38,6 +39,48 @@ class Release(unittest.TestCase):
     def test_what_passed_goes_live_and_is_pushed(self):
         self.work(); said, stopped = self.go("work", "two"); self.assertFalse(stopped, said); self.assertEqual((self.there(), (self.m / "web.py").read_text(), len(self.began)), (self.git("rev-parse", "main"), "2", 1)); self.assertIn("ask、live", said); self.assertEqual(len(self.checks), 5)
         self.assertIn("Merge work: two", self.git("log", "-1", "--format=%s"))
+    def test_other_words_after_the_check_are_read_and_nothing_else_is_done_again(self):
+        """The files are the same ones then, and they are what `checked` knows."""
+        shutil.copy2(HERE / "capabilities.py", self.m); self.put(self.m, "capabilities.toml", '[ask]\nname = "问"\nstate = "live"\n\n[live]\nname = "听"\nstate = "live"\n'); self.git("add", "."); self.git("commit", "-qm", "the table"); self.git("push", "-q", "--no-verify", "origin", "main"); self.git("merge", "-q", "main", at=self.w); self.work()
+        real, words = self.r.subprocess.run, lambda *a: self.git("commit", "-q", "--amend", *(x for p in a for x in ("-m", p)), at=self.w)
+        with mock.patch.object(self.r.subprocess, "run", lambda what, **kw: REAL(what, capture_output=True, **kw) if "history" in what else real(what, **kw)), mock.patch.object(self.r, "HERE", self.w):
+            self.assertIn("全部通过", self.go("check")[0]); n, files = len(self.checks), self.git("rev-parse", "HEAD^{tree}", at=self.w); was = self.there(); self.assertEqual(n, 4)
+            for w in (("web",), ("web", "Capability: nonsense")): words(*w); said, stopped = self.go("check"); self.assertTrue(stopped, w); self.assertIn("history", said); self.assertTrue(self.go("work", "x")[1], w)
+            self.assertEqual((self.there(), self.began, self.git("rev-parse", "HEAD^{tree}", at=self.w)), (was, [], files)); words("web", "Capability: ask"); said, stopped = self.go("check"); self.assertFalse(stopped, said); self.assertIn("查过了", said); self.assertEqual(len(self.checks), n)
+    def test_a_branch_that_moves_while_we_wait_stays_out(self):
+        """The person is busy, and meanwhile somebody commits: that commit was never checked. Other words alone count too."""
+        for n, how in enumerate((("--amend", "-m", "other words"), ("-a", "-m", "one more"))):                 # both name an ability: only the number of the commit is what is wrong
+            with self.subTest(how[0]):
+                self.work(text=f"checked {n}"); was, began, asked = (self.there(), self.git("rev-parse", "main")), len(self.began), []
+                def busy():
+                    asked.append(1)
+                    if len(asked) == 2: how[0] == "-a" and self.put(self.w, "web.py", "not checked"); self.git("commit", "-q", *how, "-m", "Capability: ask", at=self.w)
+                    return [int(len(asked) == 1), 5, 5, 5, 5]
+                with mock.patch.object(self.r, "counts", busy): said, stopped = self.go("work", "x")
+                self.assertTrue(stopped, said); self.assertIn("work 在这期间变了", said); self.assertEqual(((self.there(), self.git("rev-parse", "main")), len(self.began)), (was, began))
+                self.assertFalse(self.go("work", "again")[1]); self.assertEqual(self.there(), self.git("rev-parse", "main")); self.git("merge", "-q", "main", at=self.w)
+    def test_packages_nobody_checked_are_not_put_in(self):
+        """They are read from the folder of the branch: changed while we wait, nothing is put in; changed while they are put in, the earlier ones come back."""
+        self.put(self.w, "requirements.lock", "b==1"); self.git("add", "requirements.lock", at=self.w); self.work(); was, went = (self.there(), self.git("rev-parse", "main")), []; asked = []
+        def busy():
+            asked.append(1)
+            if len(asked) == 2: self.put(self.w, "requirements.lock", "b==2")
+            return [int(len(asked) == 1), 5, 5, 5, 5]
+        def packages(m, at): went.append(at); at == self.w and self.git("commit", "-q", "--amend", "-m", "other words", "-m", "Capability: ask", at=self.w); return True
+        with mock.patch.object(self.r, "packages", packages):
+            with mock.patch.object(self.r, "counts", busy): self.assertIn("work 在这期间变了", self.go("work", "x")[0])
+            self.assertEqual(went, []); self.git("checkout", "-q", "--", "requirements.lock", at=self.w); self.assertIn("work 在这期间变了", self.go("work", "x")[0])
+        self.assertEqual((went, (self.there(), self.git("rev-parse", "main")), self.began), ([self.w, self.m], was, []))
+    def test_a_branch_that_is_gone_has_moved_too(self):
+        """Another name, or no folder any more, while the packages are put in. The earlier ones come back, and if they do not, it says so."""
+        self.put(self.w, "requirements.lock", "b==1"); self.git("add", "requirements.lock", at=self.w); self.work(); was, away = (self.there(), self.git("rev-parse", "main")), self.t / "away"
+        for what, go, home in (("name", lambda: self.git("branch", "-m", "work", "else"), lambda: self.git("branch", "-m", "else", "work")), ("folder", lambda: self.w.rename(away), lambda: away.rename(self.w))):
+            for fine in (True, False):
+                with self.subTest(what, fine=fine):
+                    went = []
+                    def packages(m, at): went.append(at); at == self.w and go(); return at == self.w or fine
+                    with mock.patch.object(self.r, "packages", packages): said, stopped = self.go("work", "x")
+                    home(); self.assertTrue(stopped); self.assertIn("work 在这期间变了", said); self.assertEqual("没装回去" in said, not fine); self.assertEqual((went, (self.there(), self.git("rev-parse", "main")), self.began), ([self.w, self.m], was, []))
     def test_what_did_not_pass_stays_where_it_is(self):
         self.work(); self.bad = 1; was = self.there(); said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertEqual((self.there(), self.git("rev-parse", "main"), self.began), (was, was, []))
         self.git("merge", "-q", "--no-ff", "-m", "by hand", "work"); r = self.git("push", "origin", "main", ok=False); self.assertNotEqual(r.returncode, 0); self.assertIn("没查过", r.stderr); self.assertEqual(self.there(), was); self.assertEqual(self.git("push", "origin", "work", ok=False).returncode, 0)                           # another branch is nobody's business
@@ -70,7 +113,7 @@ class Release(unittest.TestCase):
             with self.subTest(wrong):
                 self.work(text=wrong); was = self.there(); n = len(self.began); self.up, self.asked["/api/nothing-here"] = wrong != "up", 200 if wrong == "way" else 404; counts = iter([[0, 5, 5, 5, 5], [0, 5, 4, 5, 5]])
                 with mock.patch.object(self.r, "counts", lambda: next(counts) if wrong == "less" else [0, 5, 5, 5, 5]), mock.patch.object(self.r, "begin", lambda b=self.r.begin: (b(), wrong == "log" and self.log.open("a").write("Traceback (most recent call last)\n"))[0]): said, stopped = self.go("work", "x")
-                self.assertTrue(stopped); self.assertIn("已退回上一版", said); self.assertEqual((self.there(), self.git("rev-parse", "main"), len(self.began)), (was, was, n + 2))
+                self.assertTrue(stopped); self.assertIn("已退回上一版", said); self.assertEqual("上一版的服务也没有起来" in said, wrong == "up"); self.assertEqual((self.there(), self.git("rev-parse", "main"), len(self.began)), (was, was, n + 2))
         self.up = True; self.asked["/api/nothing-here"] = 404
         with mock.patch.object(self.r, "begin", lambda b=self.r.begin: (b(), self.log.open("a").write("2026-12-25T11:40:11-0500 HEAD / 501\n"))[0]): self.assertFalse(self.go("work", "at last")[1])          # somebody knocked in a way the service does not know
     def test_what_it_is_built_on_is_there_before_it_starts(self):
@@ -79,6 +122,13 @@ class Release(unittest.TestCase):
         with mock.patch.object(self.r, "packages", lambda m, at: False): self.assertIn("没装上", self.go("work", "x")[0])
         self.assertEqual((self.git("rev-parse", "main"), self.began), (was, [])); self.up = False; self.assertIn("已退回", self.go("work", "x")[0]); self.assertEqual(installed(), [str(self.w / "requirements.lock"), str(self.m / "requirements.lock")])
         self.up = True; self.assertFalse(self.go("work", "x")[1]); self.assertEqual(len(installed()), 3); self.git("merge", "-q", "main", at=self.w); self.work(text="3"); self.go("work", "y"); self.assertEqual(len(installed()), 3)
+    def test_without_its_own_packages_the_earlier_version_is_not_started(self):
+        self.put(self.w, "requirements.lock", "b==1"); self.git("add", "requirements.lock", at=self.w); self.work(); was, self.up = self.there(), False; real = self.r.subprocess.run
+        def broken(what, **kw):
+            if "pip" in what and what[-1].parent == self.m: raise FileNotFoundError("uv")
+            return real(what, **kw)
+        with mock.patch.object(self.r.subprocess, "run", broken): said, stopped = self.go("work", "x")
+        self.assertTrue(stopped); self.assertIn("没装回去", said); self.assertIn("没有再重启", said); self.assertEqual((self.there(), self.git("rev-parse", "main"), len(self.began)), (was, was, 1))
     def test_what_somebody_else_commits_meanwhile_is_kept(self):
         self.put(self.w, "requirements.lock", "b==1"); self.git("add", "requirements.lock", at=self.w); self.work(); went = []
         def other(text): self.put(self.m, "web.py", text); self.git("commit", "-qam", text); return self.git("rev-parse", "main")
@@ -113,12 +163,12 @@ class Release(unittest.TestCase):
         plugin(self.m, "connect/codex", "0.1.0", "1", "codex"); self.git("push", "-q", "--no-verify", "origin", "main"); self.git("merge", "-q", "main", at=self.w); plugin(self.w, "connect", "0.1.2", "3", "claude"); self.assertFalse(self.go("work", "x")[1])
         self.git("merge", "-q", "main", at=self.w); plugin(self.w, "connect/codex", "0.1.0", "2", "codex"); said = self.go("work", "x")[0]; self.assertIn("connect/codex/.codex-plugin", said); self.assertNotIn("connect/.claude-plugin", said)
     def test_it_waits_while_the_person_is_at_it(self):
-        self.work(); self.count[0] = 1; said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertEqual(self.began, []); self.count[0] = 0; n = len(self.checks); self.assertFalse(self.go("work", "two")[1]); self.assertEqual(len(self.checks), n)          # what was checked is not checked again
+        self.work(); self.count[0] = 1; said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertEqual(self.began, []); self.count[0] = 0; n = len(self.heavy()); self.assertFalse(self.go("work", "two")[1]); self.assertEqual(len(self.heavy()), n)          # what was checked is not checked again
     def test_only_what_was_checked_goes_live(self):
         self.work(); self.put(self.m, "web.py", "other"); self.assertIn("没提交", self.go("work", "x")[0]); self.git("commit", "-qam", "other"); self.assertIn("没有最新的 main", self.go("work", "x")[0]); self.assertEqual((self.checks, self.began), ([], []))
     def test_words_alone_need_no_new_check(self):
-        self.work(); self.go("work", "two"); n = len(self.checks); self.git("merge", "-q", "main", at=self.w); self.work("README.md"); self.assertFalse(self.go("work", "words")[1]); self.assertEqual((len(self.checks), self.there()), (n, self.git("rev-parse", "main")))
-        self.git("merge", "-q", "main", at=self.w); self.work("web.py", "3"); self.go("work", "three"); self.assertGreater(len(self.checks), n)
+        self.work(); self.go("work", "two"); n = len(self.heavy()); self.git("merge", "-q", "main", at=self.w); self.work("README.md"); self.assertFalse(self.go("work", "words")[1]); self.assertEqual((len(self.heavy()), self.there()), (n, self.git("rev-parse", "main")))
+        self.git("merge", "-q", "main", at=self.w); self.work("web.py", "3"); self.go("work", "three"); self.assertGreater(len(self.heavy()), n)
     def test_the_test_afterwards_can_be_off_and_comes_back(self):
         self.work(); self.go("post", "off", "8h"); self.assertIn("自己恢复", self.go("work", "two")[0]); self.git("merge", "-q", "main", at=self.w); self.work(text="3"); self.assertIn("攒着", self.go("work", "three")[0]); now = time.time()
         with mock.patch.object(self.r.time, "time", lambda: now + 9 * 3600): said = self.go("post")[0]; self.assertIn("work: two", said); self.assertIn("work: three", said); self.assertIn("动过的能力：ask、live\n", said)

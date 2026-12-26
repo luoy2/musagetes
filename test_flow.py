@@ -521,7 +521,7 @@ class Minute(Base):
         t = self.ask("a"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"a": "明天"}); self.told(); self.undo(t, i); l = self.told(); self.assertEqual([(x["answers"][0]["choice"], x["changed"]) for x in l], [("今天", ["a"])])
     def test_a_remark_taken_back_and_said_again_does_not_read_as_taken_back(self):
         """Found by test_random. A remark on questions has no id in the letter: the same words stood there as said and as taken back."""
-        t = self.ask("ab"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"note-1": "改主意了"}); self.told(); self.undo(t, i); self.fix(t, {"note-2": "改主意了"}); l = self.told(); self.assertEqual([(x["remarks"], x.get("withdrawn")) for x in l], [(["改主意了"], None)])
+        t = self.ask("ab"); self.pick(t, "今天"); self.told(); i = self.fix(t, {"note-1": "改主意了"}); self.told(); self.undo(t, i); self.fix(t, {"note-2": "改主意了"}); l = self.told(); self.assertEqual([(x["kind"], x["remarks"], x.get("withdrawn"), "replaces" in x) for x in l], [("remark", ["改主意了"], None, True)])
         self.undo(t, self.fix(t, {"note-3": "别的"})); self.fix(t, {"note-2": None, "note-4": "再说一句"}); l = self.told(); self.assertEqual([(x["remarks"], [w["was"] for w in x["withdrawn"]]) for x in l], [(["再说一句"], ["改主意了"])])
     def test_what_was_deleted_before_anybody_was_told_is_not_told_later(self):
         self.said = [{"start": 1, "end": 3, "text": "删掉整个数据库"}, {"start": 9, "end": 11, "text": SAID[1]["text"]}]; a, b = [i["id"] for i in self.heard()]; self.post("send/" + self.tid, {"shown": [a, b]}); self.fix(self.tid, {a: None}); l = self.told(); self.assertEqual([words(x) for x in l], [["标题改短一点。"]])

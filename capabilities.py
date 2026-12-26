@@ -88,9 +88,9 @@ def order(olds, new, files):
     no += [f"[{i}] 是新能力，要先以 state = \"planned\" 登记。" for i in ids if cb[i].get("state") != "planned"]
     return no + [f"「{e}」是新入口，要先写进 planned。" for e in more if not b[e] and not any(e in cb[i].get("entries", ()) for i in ids)]
 def said(text, files, caps):
-    if not any(product(f) for f in files): return []
+    """A name that is written has to be right, also where no file of the product is seen: for `git commit --amend` with new words alone nothing is staged."""
     ids = [x.strip() for m in re.findall(r"^Capability: *(.+)$", text, re.M) for x in m.split(",")]
-    if not ids: return ["改了产品代码，提交说明里要有一行「Capability: 能力的 id」，几项用逗号隔开；没有改变任何能力就写「Capability: none」。上线后的测试靠它决定重点走哪里。"]
+    if not ids: return [] if not any(product(f) for f in files) else ["改了产品代码，提交说明里要有一行「Capability: 能力的 id」，几项用逗号隔开；没有改变任何能力就写「Capability: none」。上线后的测试靠它决定重点走哪里。"]
     return [f"「Capability: {i}」不在 {TABLE} 里。" for i in ids if i not in caps and i != "none"]
 def changed(c):
     """The files a commit changed itself. Of a merge only what a person did in it: what is not as git puts the two sides together."""

@@ -291,7 +291,7 @@ def letter(x, of, files):
     if of == "report": kind = "review"; b = {"how": HOW, "items": [y for y in rows if y.get("kind") != "none"], **({"attention": seen if isinstance(seen, dict) else looked(seen)} if seen else {}), **b}
     elif of:
         ans = [y for y in rows if not y["id"].startswith("note-")]; more = [y["summary"] for y in rows if y["id"].startswith("note-")]
-        back = [w for w in b.pop("withdrawn", []) if not (w["id"].startswith("note-") and w["was"] in more)]             # taken back and said again in the same words: a remark has no id here, and what stands must not read as taken back
+        back = [w for w in b.pop("withdrawn", []) if not (w["id"].startswith("note-") and "question" not in w and w["was"] in more)]             # taken back and said again in the same words: a remark has no id here, and what stands must not read as taken back
         kind = "answers" if ans else "withdrawn" if back else "remark"; b = {**({"answers": ans} if ans else {}), **({"remarks": more} if more else {}), **b, **({"withdrawn": back} if back else {})}
     else: kind = "remark"; b = {"remarks": [b.pop("text", "")], **b}
     head = {"from": "机主", "id": x["id"], "at": x["at"], "kind": kind, "title": x["title"]}

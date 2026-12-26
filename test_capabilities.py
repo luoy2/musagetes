@@ -34,6 +34,11 @@ class Hooks(unittest.TestCase):
     def test_a_message_says_which_ability_it_touches(self):
         self.put("app.html", "app.onclick=", "\napp.onclick="); self.assertIn("Capability:", self.commit("Tidy")); self.assertIn("fly", self.commit("Tidy\n\nCapability: ask, fly")); self.assertEqual(self.commit("Tidy\n\nCapability: none"), "")
         (self.d / "README.md").write_text("x"); self.git("add", "README.md"); self.assertEqual(self.commit("Words"), "")
+    def test_new_words_for_a_commit_are_looked_at_too(self):
+        """`--amend` with nothing staged: engineering.start once went through that way, and only the release found it."""
+        self.put("app.html", "app.onclick=", "\napp.onclick="); self.assertEqual(self.commit("Tidy\n\nCapability: ask"), "")
+        for name in ("engineering.start", "ask, fly"): self.assertIn(name.split(", ")[-1], self.commit(f"Tidy\n\nCapability: {name}", "--amend"))
+        self.assertEqual(self.commit("Tidier\n\nCapability: ask, send", "--amend"), ""); self.assertIn("Capability: ask, send", self.git("log", "-1", "--format=%B").stdout)
     def test_what_went_round_the_hooks_is_found_later(self):
         self.put("app.html", "app.onclick=", "\napp.onclick="); self.assertEqual(self.commit("Tidy", "--no-verify"), "")
         self.assertIn("Capability", subprocess.run([sys.executable, "capabilities.py", "history", self.start], cwd=self.d, capture_output=True, text=True).stderr)
