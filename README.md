@@ -17,6 +17,7 @@ Answers go back to the Claude Code or Codex session that asked, and wake it.
 | `rules.py` | the words of every row: what the phone shows and what the agent gets |
 | `listen.py` | from sound to sentences, and the one call to a model when an agent is away |
 | `accounts.py`, `mcp.py`, `front.py`, `files.py` | for people who sign in and agents that come by a link: who may come in, the MCP address, the pages at a place of their own, reports and sound in a bucket |
+| `words.js`, `words.py` | what we say to a person, in Chinese and English: the pages and the service read the same table |
 | `postgres.py` | `musagetes setup`: the database and its tables |
 | `config.py` | the state folder, the port and the configuration file |
 | `app.html` | the app: every screen and its logic. It holds no data of its own |
@@ -26,7 +27,7 @@ Answers go back to the Claude Code or Codex session that asked, and wake it.
 | `sw.js`, `manifest.webmanifest`, `icon.png` | the Home Screen app and its notifications |
 | `backend/` | the store, in Postgres: design, schema, contract between the parts, proof |
 | `plugin/`, `.claude-plugin/` | one plugin for Claude Code and Codex |
-| `connect/`, `site/` | for agents that come by a link: the hooks, the skill and the page that hands it out |
+| `connect/`, `site/` | for agents that come by a link: the hooks, the skill, the script that connects every client on a computer, and the page that hands them out |
 | `monitor/` | watches a service on a Mac, and copies its data every hour |
 | `config.example.json` | where to find speech recognition, and the model that sums up when an agent is away |
 | `Dockerfile`, `compose.yaml`, `config.docker.json` | the service and a Postgres in containers: [docs/self-hosting.md](docs/self-hosting.md) |
@@ -73,7 +74,7 @@ the file, only the commands that print them. The service also reads a whole reco
   needs one fixed language. $0.20 for an hour of sound, and silence is sent too. Not tried with a real key yet.
 
 `backup.to` names a folder on another disk or machine: each night the database and the files go there. Without it the phone is told once a day.
-`keep_sound`, such as `"30d"`, deletes older sound; without it sound stays.
+`keep_sound`, such as `"30d"`, deletes older sound; without it sound stays. What was deleted before it was sent goes in either case.
 
 `vision` in the config is optional. It is called only when a review ends while its agent cannot be reached.
 

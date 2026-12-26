@@ -29,7 +29,7 @@ Replies have the keys and meanings of the program before; what differs is said h
 | `sign_in(secret) → (Who, kind)` or None | `sign_in(secret bytes)` | kind: `browser`, `computer`. No `begin_as` |
 | `phone(person, secret, name) → (Who, new secret or None)` | `sign_in`, else insert `credential` (`browser`, `hash = sha256(secret)`) | the cookie, section 6 |
 | `archive(who, words, tag, before, todo) → {entries, next, waiting?}` | select; the first search after a report has come writes its `words`, one search at a time | what is done, the newest first, 40 at a time. An entry is a letter (`kind` `answers` or `review`, with its `rows`), an answer that still waits to leave, under the id of its to-do, or finished work (`product`, `unread`). `next` goes into `before` for the page after it; null: that was the last. `words`: all of them must stand in the title, the text of the report, the questions or the answers, in capitals or not. With words also `waiting`: the ids of the reports that still wait and have them. `tag`: `questions` or `artifact`. `todo`: only what belongs to this one. `GET /api/archive?words=&tag=&before=&todo=` |
-| `home(who) → {surveys, docs, done}` | select | `done` is the first page of `archive`. `GET /api/home` without `list` in its query also gives `letters` and `artifacts`, the same entries as two lists, for a page that was open before 2026-12-25; that can go in January 2027. Each entry also has `page`. A letter has `session`: the name, else the id, of the session that would get a correction. An answer has `choice`, the option alone. `left`: when the agent is told of it, which may lie ahead. A row of a sent review that was said over a block names it: `path` and `place` (its words); the phone draws the picture of it from the report. `saved` is always null. A question shows while `stands` and `sent` are both null; `stage` `open` and `done` read as null; a held verdict hides its report |
+| `home(who) → {surveys, docs, done}` | select | `done` is the first page of `archive`. `GET /api/home` without `list` in its query also gives `letters` and `artifacts`, the same entries as two lists, for a page that was open before 2026-12-25; that can go in January 2027. Each entry also has `page`. A letter has `session`: the name, else the id, of the session that would get a correction, and `asker`, how the person is told of it: `{name}`, else `{folder, program}`, and both may be null. `folder` is the last part of the project's path; a value with a slash is not kept; the client sends it for its own session only, and the first one stays. An answer has `choice`, the option alone. `left`: when the agent is told of it, which may lie ahead. A row of a sent review that was said over a block names it: `path` and `place` (its words); the phone draws the picture of it from the report. `saved` is always null. A question shows while `stands` and `sent` are both null; `stage` `open` and `done` read as null; a held verdict hides its report |
 | `waiting(who) → int` | select | the badge, counted as before |
 | `todo(who, todo) → {id, type, title, source, stage, done, silent, approve, final, opened, letter, page, sha256}` | select | takes the place of `meta`. type: `report` or `question` |
 | `questions(who, todo) → [question]` | `item.said` in order | ValueError when it is a report. `GET /api/questions/<todo>` gives them for a questionnaire that was answered |
@@ -69,6 +69,7 @@ The order: `claim`, sound and `keep`, `tell_live`, after the stop the rows, `sai
 | `tell_live(who, rid, run, rows) → float` | `tell_live` | rows of `rules.said_rows`, each `{start, end, **rules.mark(row)}`. The reply is the second up to which the agent was told |
 | `reachable(who, todo) → bool` | `voice_until > clock_timestamp()` of `todo.session` | |
 | `said_all(who, rid, run, read, items, filled=None) → stage` | `said_all` | items: `rules.item` dicts with `start < end`, also the ones with `ask`. The store makes `said` (without `id`) and `stands` (`settled(corrected(item, {}))` without `id`). MoreSound: listen on |
+| `over_hole(who, rid, run, a, b) → bool or None` | `over_hole` | before a worker goes on over the pieces a to b that are missing. False: something has come there, look again. None: the recording is not its own any more |
 | `file_sound(who, rid, run, upto)` | insert `file`, `files.put`, `file_sound` | the row in `file` first, committed, then the object |
 
 **When the agent cannot be reached.** After the last sentence, before `said_all`, and only when there are items: `reachable` is False → `listen.recap(items, title)` once. It puts `summary` and `by_model` into the items and leaves `quote`. Any error, also a missing `vision`: the words go on alone. No other call to a model anywhere.
@@ -90,9 +91,9 @@ Request: `POST`, JSON, header `Authorization: Bearer <token>`. No Tailscale head
 
 | Route | Request | Reply |
 |---|---|---|
-| `/agent/put` | `{session, request_id, kind: "report", title, source, html, approve?, final?}` or `{session, request_id, kind: "questions", title, source, questions}` | `{id, url: "/t/<id>", notified, listening}` |
+| `/agent/put` | `{session, request_id, kind: "report", title, source, html, approve?, final?, folder?}` or `{session, request_id, kind: "questions", title, source, questions, folder?}` | `{id, url: "/t/<id>", notified, listening}` |
 | `/agent/wait` | `{session, process, take, told, deaf}` | `{notices: [notice], every}` |
-| `/agent/read` | `{session, id?}` | `{letters: [letter]}` |
+| `/agent/read` | `{session, id?, folder?}` | `{letters: [letter]}` |
 | `/agent/got` | `{session, ids}` | `{read: n}` |
 | `/agent/tell` | `{session, request_id, text, to}` or `{session, request_id, text, reply_to}` | `{id, to, listening}` |
 | `/agent/sessions` | `{session, about?}` | `{sessions: [{id, name, client, computer, about, me, listening}]}` |
@@ -125,7 +126,7 @@ Behind them, `Who` from `sign_in`: `put(who, **body) → {id, listening}` (`agen
 | a colleague | `word` | `how` (`rules.WORD`), `text`, `reply_to` (the message it answers, if it is an answer), no `title`; it is not the person's and approves nothing |
 
   Any of them may have `no_comment`, `changed`, `withdrawn` (`[{id, question?, was: text}]`, the text from `choice`, `text`, `summary`, `quote` or `target`, the first there is), `replaces` (the last id of the list, the earlier ones in `replaces_too`), `instead_of` (the old id that was asked for), `given_to` (a session that had this text before: check first whether it is done), and `files`: `[{what, url, sha256?}]` with `url` a path of the route above.
-- An item with `by_model` has `summary` and `quote`; its id is not in `as_spoken`. The person's correction has `edited_by_owner` instead and outranks both. `placed_by_owner`: they moved it to this `block` themselves.
+- An item with `by_model` has `summary` and `quote`; its id is not in `as_spoken`. The person's correction has `edited_by_owner` instead, and no `quote`: what they struck out is not told. `placed_by_owner`: they moved it to this `block` themselves.
 - **got**: after the letter was written to `ROOT/letters/<id>.json` and printed. If `got` fails, the letter stays unread; that is not an error of `read`.
 - **Pictures.** The client fetches the file `report` of the letter, draws as `pictures` does today (at most eight, into `ROOT/pictures/<letter id>/`), and sets `picture` in the item before it prints. Without a browser, or on any error: without.
 

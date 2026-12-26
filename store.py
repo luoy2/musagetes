@@ -15,15 +15,17 @@ import files
 from config import ROOT, config, database
 from files import Down                         # the database or the bucket does not answer
 from rules import Changed, bare
+from words import say
 
 class Who(NamedTuple): person: str | None = None; device: str | None = None
 class TooMuch(Exception): pass
 class Spent(Exception): """A limit of this installation is reached. what: sound, sent or files; today: the sound of all together."""
 class MoreSound(Exception): pass
+class Late(Exception): """What was said there is settled, and part of it deleted for good. No more sound is taken."""
 def start_worker(person, rid): pass            # serve puts the real one here
 
 # ---------- one transaction ----------
-OURS = {"MU409": Changed, "MU404": KeyError, "MU403": PermissionError, "MU400": ValueError, "MU429": TooMuch, "MU425": MoreSound}
+OURS = {"MU409": Changed, "MU404": KeyError, "MU403": PermissionError, "MU400": ValueError, "MU429": TooMuch, "MU425": MoreSound, "MU410": Late}
 def worded(e):
     code, text = e.diag.sqlstate or "", e.diag.message_primary or str(e)
     if code in OURS: return OURS[code](text)
@@ -150,11 +152,12 @@ def this_computer(person, token, hostname):
         if len(same) != 1: c.execute("insert into credential (person_id, kind, name, hash) values (me(), 'computer', %s, %s)", (hostname, sha(token.encode()))); return True
         code = secrets.token_bytes(32); c.execute("insert into credential (person_id, kind, buys, renews, hash, expires_at) values (me(), 'link', 'computer', %s, %s, now() + interval '1 min')", (same[0]["id"], sha(code)))
         do(c, "redeem", code, sha(token.encode()), hostname); return True
-def device(who, sub):
-    v = {"endpoint": sub["endpoint"], "keys": {k: sub["keys"][k] for k in ("p256dh", "auth")}}; i = hmac.new(seal_key(), v["endpoint"].encode(), hashlib.sha256).digest(); push = seal(v), i, urlparse(v["endpoint"]).hostname
+def device(who, sub, lang="zh"):
+    """True for a phone that is new here. lang: what it is told in."""
+    v = {"endpoint": sub["endpoint"], "keys": {k: sub["keys"][k] for k in ("p256dh", "auth")}, "lang": lang}; i = hmac.new(seal_key(), v["endpoint"].encode(), hashlib.sha256).digest(); push = seal(v), i, urlparse(v["endpoint"]).hostname
     with tx(who) as c:
         do(c, "hold_me"); known = c.execute("select id from credential where push_id = %s and revoked_at is null", (i,)).fetchone()
-        if known and who.device in (None, known["id"]): return False
+        if known and who.device in (None, known["id"]): c.execute("update credential set push = %s where id = %s", (push[0], known["id"])); return False
         c.execute("update credential set push = null, push_id = null, push_host = null where push_id = %s", (i,))
         if who.device: c.execute("update credential set push = %s, push_id = %s, push_host = %s where id = %s and kind = 'browser'", (*push, who.device))
         else: c.execute("insert into credential (person_id, kind, push, push_id, push_host) values (me(), 'browser', %s, %s, %s)", push)
@@ -186,6 +189,15 @@ def disconnect(who, i):
     with tx(who) as c:
         r = one(c, "update credential set revoked_at = clock_timestamp() where id = %s and kind <> 'link' and revoked_at is null returning kind", i)
         if r["kind"] == "computer": do(c, "end_connection", who.person, i)
+def forget(who):
+    """The person goes, and all that is theirs with them. Their files follow with the next sweeps. What no report has taken yet may still be on its way to where it lies: a little later, or it would arrive after it was deleted."""
+    for tries in (2, 1, 0):
+        try:
+            with tx(who) as c:
+                do(c, "hold_me"); c.execute("select from recording where person_id = me() order by id for update")          # before the files, as whoever puts a sound away: the other way round the two wait for each other
+                c.execute("update file set drop_at = least(drop_at, clock_timestamp() + interval '10 min') where person_id = me() and drop_at is not null"); c.execute("delete from person where id = me()"); return
+        except Down as e:                                                       # the clearing up goes through many recordings, whoever they belong to, and may have held one: nothing was deleted yet, so once more from the start
+            if not tries or getattr(e.__cause__, "sqlstate", None) != "40P01": raise
 def invite(who, minutes=10):
     """A code that signs in one more browser of this person."""
     code = "".join(secrets.choice("ABCDEFGHJKLMNPQRSTUVWXYZ23456789") for _ in range(12))
@@ -212,7 +224,11 @@ OPEN = "from item i where i.todo_id = t.id and i.source = 'question' and i.stand
 ROWS = "from item i where i.todo_id = t.id and i.source in ('spoken', 'summary', 'typed') and i.sent is null and i.stands is not null"    # what is being checked
 SAID = """'$.keyvalue() ? (@.key like_regex "^(question|choice|text|summary|quote|target|ask|answer)$").value'"""                              # what of a row is words
 ANY = "collate pg_catalog.pg_c_utf8"                                            # capital letters of every script; the cluster itself knows only A to Z
-DONE = f"""select x.*, d.final, (select coalesce(s.name, s.id) from session s where s.person_id = d.person_id and s.id = d.session) as asker from (
+PROGRAMS = {"claude": "Claude Code", "codex": "Codex"}                          # what the clients with a plugin are called; one that came by MCP has told its name when it was let in
+def asker(a):
+    """How the person is told which session gets their answer: by its name, else by the folder it works in, else by its program alone. Never by its number."""
+    return {"name": a["name"]} if a.get("name") else {"folder": a.get("folder"), "program": a.get("program") if a.get("client") == "mcp" else PROGRAMS.get(a.get("client"), a.get("client"))}
+DONE = f"""select x.*, d.final, (select jsonb_build_object('name', s.name, 'id', s.id, 'folder', s.folder, 'client', split_part(s.host, ':', 1), 'program', (select c.name from credential c where c.id = s.computer_id)) from session s where s.person_id = d.person_id and s.id = d.session) as asker from (
     select m.id, m.title, coalesce((select a.at from act a where a.person_id = m.person_id and case when t.leaves_at is not null and (t.kind = 'questions' or t.letter_id = m.id) then a.seq = t.page else a.seq = m.act and m.told_at is not null end), m.at) as at,
       m.todo_id, m.body, coalesce(m.read_at, m.aside_at) is not null as picked, t.kind, t.page, {STAGE} as at_work, t.kind = 'questions' or t.letter_id = m.id as latest, false as unread,
       coalesce(t.kind = 'questions', m.body @? '$.rows[*].question') as asked, coalesce(m.told_at, m.at) as tells from message m left join todo t on t.id = m.todo_id
@@ -243,10 +259,10 @@ def done(c, words=None, tag=None, before=None, todo=None):
             mine = [(r.get("id") or str(n), r, its[r["id"]]["stands"] if r.get("id") in its else r) for n, r in enumerate(l["body"]["rows"])]; told = {k for k, _, _ in mine}
             mine += [(k, i["said"], i["stands"]) for k, i in its.items() if k not in told and not i["sent"] and not l["at_work"]]; order = {k: n for n, k in enumerate(its)}                  # added since, or put back: not sent yet. One that was sent with an earlier review belongs to that one
             for k, r, s in sorted(mine, key=lambda x: order.get(x[0], -1)):
-                if s and s.get("kind") != "none": b = s.get("block") or r.get("block") or {}; out.append({"id": k, "text": s.get("summary") or s.get("quote") or s.get("text") or "", "approve": s.get("kind") == "approve", "more": None, **({"path": b["path"], "place": b.get("text")} if b.get("path") else {})})
+                if s and s.get("kind") != "none": b = s.get("block") or r.get("block") or {}; out.append({"id": k, "text": say("批准：{0}", s["target"]) if s.get("target") and s.get("summary") == "批准：" + s["target"] else s.get("summary") or s.get("quote") or s.get("text") or "", "approve": s.get("kind") == "approve", "more": None, **({"path": b["path"], "place": b.get("text")} if b.get("path") else {})})
         have = {x["id"] for x in out}; return out + [{"id": k, "text": i["stands"]["summary"], "approve": False} for k, i in its.items() if asked(l) and i["source"] == "typed" and i["stands"] and k not in have]
     return {"entries": [{"id": l["id"], "title": l["title"], "at": when(l["at"]), "added": when(l["at"]), "kind": "product", "unread": l["unread"], "page": l["page"]} if l["kind"] == "product" else
-                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "review", "rows": rows(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": l["asker"], "final": bool(l["final"])} for l in ls],
+                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "review", "rows": rows(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": (a := l["asker"] or {}).get("name") or a.get("id"), "asker": asker(a), "final": bool(l["final"])} for l in ls],
             "next": f"{ls[-1]['at'].isoformat()}~{ls[-1]['id']}" if more else None}
 class Words(HTMLParser):
     """What a person can read in a page. Words that only look different go on without a space, as they are read: 不<b>上</b>线."""
@@ -348,6 +364,7 @@ def change(who, t, changes, request=None, page=None):
             if i.get("source") == "question" and empty and i["stands"] not in (None, rows[k]): raise Changed                       # it was given elsewhere meanwhile
             if i.get("source") == "question": continue
             edits[k] = edited(i, {"gone": True} if v is None else {"gone": False, "summary": v}); was = i.get("sent") or i.get("stands") or {}
+            if v is not None: edits[k]["summary"] = v                  # the same words in both places: what is taken away is found again by them
             about = {"text": was["target"]} if was.get("target") else was.get("block")
             if v is None: rows[k] = None
             elif i.get("source") == "tap": rows[k] = {"kind": "note", "summary": v, "edited_by_owner": True, **({"block": about} if about else {})}
@@ -403,7 +420,7 @@ def discard(who, rid):
     with tx(who) as c: do(c, "discard_recording", rid)
 def words(who, rid):
     with tx(who) as c: r = one(c, "select heard, tail, status from recording where id = %s and todo_id is null", rid)
-    return {"text": "".join(w["text"] for w in r["heard"]) + r["tail"], "status": r["status"]}
+    return {"text": rules.together([*r["heard"], {"text": r["tail"]}]), "status": r["status"]}
 def hearing(who, rid, log):
     """What is being said right now: the last finished sentences and the one that is not. The phone asks twice a second, also after an hour.
     Nothing once nobody listens any more, as after a minute and a half without a network: old words would look like what is being said.
@@ -464,6 +481,8 @@ def asked(who, rid):
 def said_all(who, rid, run, read, items, filled=None):
     rows = [{"said": bare(i), "stands": bare(rules.settled(rules.corrected(i, {})))} for i in items]
     with tx(who) as c: return do(c, "said_all", rid, run, multi(read), J(rows), None if filled is None else multi(filled))
+def over_hole(who, rid, run, a, b):
+    with tx(who) as c: return do(c, "over_hole", rid, run, a, b)
 def file_sound(who, rid, run, upto):
     n, parts = 0, []
     while n < upto:
@@ -473,7 +492,38 @@ def file_sound(who, rid, run, upto):
     k = new_file(who, f"sound/{rid}-{secrets.token_hex(4)}", b"".join(parts))
     with tx(who) as c: do(c, "file_sound", rid, run, k, upto)
 
+def all_sound(who, rid):
+    """All the sound there is, also from behind a hole, and the number of the last piece."""
+    out = []; n = 0
+    for a, b in state(who, rid, False)["have"]:
+        n = a
+        while n < b:
+            m, s = sound(who, rid, n, b)
+            if m == n: raise ValueError("a piece is missing")                          # thrown away meanwhile
+            n = m; out.append(s)
+    return n, b"".join(out)
+def hushed(who, rid, run, b, upto):
+    k = new_file(who, f"sound/{rid}-{secrets.token_hex(4)}", b)
+    with tx(who) as c: do(c, "hushed", rid, run, k, upto)
+def hush_failed(who, rid, run):
+    with tx(who) as c: return do(c, "hush_failed", rid, run)
+
 # ---------- the clock ----------
+def to_wipe():
+    """What is due: whose, of which to-do, and which recording; None for what was typed. It only looks."""
+    with tx() as c: return [(str(r["person_id"]), r["todo_id"], r["recording_id"]) for r in c.execute("select * from to_wipe()")]
+def seconds(c, r):
+    """{row: the seconds of it that stay} where whole sentences were struck out of what was said."""
+    heard = one(c, "select heard from recording where id = %s", r)["heard"]; rows = c.execute("select * from reworded(%s)", (r,)).fetchall()
+    return {i["id"]: s for i in rows if (s := rules.unstruck(i["said"], heard, i["words"]))}
+def wipe():
+    """What was deleted before it was sent goes. The database decides what that is. The trouble of one recording is not that of another."""
+    bad = None
+    for person, t, r in to_wipe():
+        try:
+            with tx(Who(person)) as c: do(c, "hold_me"); struck = seconds(c, r) if r else {}; do(c, "wipe_deleted", t, r, J(struck) if struck else None)
+        except Exception as e: bad = e
+    if bad: raise bad
 def due():
     with tx() as c: return [{"what": r["what"], "person": str(r["person_id"]), "id": r["id"]} for r in c.execute("select * from due()")]
 def touch(person):
@@ -492,12 +542,14 @@ def health(what):
     with tx() as c: c.execute("update health set at = clock_timestamp() where what = %s", (what,))
 def ticked(): health("tick")
 def backed_up(): health("backup")
+def spoken():
+    with tx() as c: return round(do(c, "sound_today") / 480_000)
 def last_backup():
     with tx() as c: return one(c, "select at from health where what = 'backup'")["at"].astimezone()
 def overdue():
     with tx() as c: return [r["x"] for r in c.execute("select overdue() as x")]
 def purge(keep_sound=None):
-    with tx() as c: c.execute("set local statement_timeout = '10min'"); return do(c, "purge", keep_sound)
+    with tx() as c: c.execute("set local statement_timeout = '10min'"); do(c, "old_erased"); return do(c, "purge", keep_sound)
 def measure():
     """What lies here from before the sizes were written down counts too."""
     sizes = {}
@@ -505,6 +557,9 @@ def measure():
         with tx() as c: more = [r["x"] for r in c.execute("select measured(%s) as x", (J(sizes),))]
         if not more: return
         sizes = {k: files.size(k) for k in more}
+def dropped():
+    """The files that are gone from here, each with the time."""
+    with tx() as c: return {r["key"]: r["at"].timestamp() for r in c.execute("select key, at from dropped_files()")}
 def sweep_files():
     gone = []
     while True:
@@ -517,10 +572,13 @@ def sweep_files():
 def agent(who):
     with tx(who) as c: c.execute("set local role musagetes_agent"); yield c
 def host(c, who, a): return c.execute("select id, voice_until > clock_timestamp() as there from session where computer_id = %s and host = %s", (who.device, a)).fetchone()
-def there(c, who, a):
+def last_part(folder):
+    """The name of a folder as it is kept. A path is none: it is not kept, not even its end, and the next command may tell it right."""
+    return rules.line(folder, 60) or None if isinstance(folder, str) and "/" not in folder and "\\" not in folder else None
+def there(c, who, a, folder=None):
     """A command came from this session, so it is there. For a Codex thread nothing else says so: the helper that listens for it speaks for all of them. Last in its transaction, for it takes no lock but this row's."""
-    c.execute("reset role"); c.execute("update session set seen_at = clock_timestamp() where computer_id = %s and host = %s", (who.device, a))
-def put(who, session, request_id, kind, title, source=None, html=None, questions=None, approve=None, final=False, page=None):
+    c.execute("reset role"); c.execute("update session set seen_at = clock_timestamp(), folder = coalesce(folder, %s) where computer_id = %s and host = %s", (last_part(folder), who.device, a))
+def put(who, session, request_id, kind, title, source=None, html=None, questions=None, approve=None, final=False, page=None, folder=None):
     """page: the key of a report that was uploaded before, in place of html."""
     if not request_id or kind not in ("report", "questions"): raise ValueError("request_id and kind are needed")
     key = digest = None
@@ -538,19 +596,19 @@ def put(who, session, request_id, kind, title, source=None, html=None, questions
         else: b = html.encode(errors="replace"); key = new_page(who, b, request_id)
         digest = hashlib.sha256(b).hexdigest(); questions = None
     elif not (isinstance(questions, list) and all(isinstance(q, dict) and isinstance(q.get("text"), str) and all(isinstance(o, dict) and o.get("label") for o in q.get("options") or []) for q in questions)): raise ValueError("bad question")
-    try: return put_it(who, session, kind, title, source, request_id, key, digest, questions, approve, final)
+    try: return put_it(who, session, kind, title, source, request_id, key, digest, questions, approve, final, folder)
     finally: key and not page and untaken(who, key)
 def untaken(who, key):
     """A page goes at once if no to-do took it: the call was refused, or a repeated one found its to-do. Without this it would go after a day."""
     with contextlib.suppress(Down, OSError):
         with tx(who) as c: gone = c.execute("update file set drop_at = clock_timestamp() where key = %s and drop_at is not null returning 1 as x", (key,)).fetchone()
         if gone: files.delete(key)                                              # not at the next sweep: whoever is refused again and again would fill the disk until then
-def put_it(who, session, kind, title, source, request_id, key, digest, questions, approve, final):
+def put_it(who, session, kind, title, source, request_id, key, digest, questions, approve, final, folder=None):
     with agent(who) as c:
         t = do(c, "agent_put", session, kind, title, source, request_id, file_key=key, sha=digest, questions=questions and J(questions), approve=approve or None, final=bool(final))
         c.execute("reset role")
         if one(c, "select xmin = pg_current_xact_id()::xid as new from todo where id = %s", t)["new"]: room(c, "sent"); spend(c, "sent", 1)      # made just now, and the person is still held: whoever comes at the same moment is counted after us
-        s = host(c, who, session); return {"id": t, "listening": bool(s and s["there"])}
+        s = host(c, who, session); there(c, who, session, folder); return {"id": t, "listening": bool(s and s["there"])}
 def wait(who, session, process, take=False, told=(), deaf=()):
     """What this process says now. Letters that are due together are one notice; its id names them all."""
     if not (isinstance(session, str) and session and isinstance(process, str) and process): raise ValueError("session and process are needed")
@@ -565,12 +623,12 @@ def wait(who, session, process, take=False, told=(), deaf=()):
             ns = [n for n in ns if n not in ls]; out.append({"session": of[s], "kind": "letter", "id": ",".join(n["id"] for n in ls), "title": ls[0]["title"], "from": "person", "n": max(n["n"] for n in ls), "text": rules.told_together([n["id"] for n in ls], [n["title"] for n in ls])})
     for n in ns: kind, text = rules.told(n["sender"], n["id"], n["title"], n["note"]); out.append({"session": of[n["session"]], "kind": kind, "id": n["id"], "title": n["title"], "from": n["sender"], "n": n["n"], "text": text})
     return out
-def read(who, session, i=None):
+def read(who, session, i=None, folder=None):
     """i: one letter, several with commas as a notice names them, or nothing for all that is unread."""
     with agent(who) as c:
         ls = list({l["id"]: l for one in (str(i).split(",") if i else [None]) for l in c.execute("select * from agent_read(%s, %s)", (session, one)).fetchall()}.values()); c.execute("reset role")
         of = {r["id"]: r["kind"] for r in c.execute("select m.id, t.kind from message m join todo t on t.id = m.todo_id where m.id = any(%s)", ([l["id"] for l in ls],))} if ls else {}
-        there(c, who, session)
+        there(c, who, session, folder)
     name = lambda f: f["what"] if f["what"] == "report" else f"film-{f['recording']}"
     return [rules.letter({**l, "at": when(l["at"])}, of.get(l["id"]), [{"what": name(f), "url": f"/agent/file/{l['id']}/{name(f)}?session={session}", **({"sha256": f["sha256"]} if f.get("sha256") else {})} for f in l["files"] or []]) for l in ls]
 def got(who, session, ids):

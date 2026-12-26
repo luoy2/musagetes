@@ -1,2 +1,2 @@
 #!/bin/sh
-exec python3 ./release push
+exec python3 ./release push "$@"

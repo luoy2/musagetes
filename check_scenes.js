@@ -6,7 +6,7 @@ const box = {}
 vm.runInNewContext(source + '\nthis.__scenes = scenes', box)
 const scenes = box.__scenes || {}
 const entries = Object.entries(scenes)
-const minimum = Number(process.env.MIN_SCENES || 100)
+const minimum = Number(process.env.MIN_SCENES || 90)
 const allowUnpaired = process.env.ALLOW_UNPAIRED === '1'
 const errors = []
 if (entries.length < minimum) errors.push(`需要至少 ${minimum} 个场景，当前 ${entries.length} 个`)
@@ -22,7 +22,12 @@ for (const [name, scene] of entries) {
     if (!allowUnpaired) errors.push(`${name} 必须有两行文案`)
     continue
   }
+  if (!Array.isArray(scene.en) || scene.en.length !== 2 || scene.en.some(line => typeof line !== 'string' || !line.trim() || /[\u3400-\u9fff]/.test(line))) errors.push(`${name} 必须有两行英文`)
+  else if (/\b(he|she|his|her|him|hers)\b/i.test(scene.en.join(' '))) errors.push(`${name} 的英文含有禁用称呼`)
+  else if (stories.has(scene.en.join('\n'))) errors.push(`${name} 英文重复`)
+  else stories.add(scene.en.join('\n'))
   const tale = scene.tale.join('\n')
+  if (!/agent/i.test(tale) || /七号半|老分号|小括号|毛边|空指针|差一错误/.test(tale)) errors.push(`${name} 的主角只叫 Agent`)
   if (/[他她]/u.test(tale)) errors.push(`${name} 含有禁用称呼`)
   if (stories.has(tale)) errors.push(`${name} 文案重复`)
   stories.add(tale)

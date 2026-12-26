@@ -12,9 +12,9 @@ def place():
     try: return config().get("files") or {}
     except RuntimeError: return {}
 @functools.cache
-def client(region, endpoint):
+def client(region, endpoint, wait=30, tries=4):
     import botocore.config, botocore.session
-    return botocore.session.get_session().create_client("s3", region_name=region, endpoint_url=endpoint, config=botocore.config.Config(connect_timeout=5, read_timeout=30, retries={"mode": "standard", "max_attempts": 4}))
+    return botocore.session.get_session().create_client("s3", region_name=region, endpoint_url=endpoint, config=botocore.config.Config(connect_timeout=5, read_timeout=wait, retries={"mode": "standard", "max_attempts": tries}))
 def far(what, key, **kw):
     """One call to the bucket, or None where there is none."""
     import botocore.exceptions as e

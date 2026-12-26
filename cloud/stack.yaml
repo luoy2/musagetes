@@ -1,0 +1,322 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Musagetes, the service (docs/hosted.md). Postgres, the pages and the domain lie elsewhere.
+
+# Every name is written out and begins with `musagetes`, everything that can carry a mark carries `project`, and every role has the boundary `musagetes-limit`:
+# who sets this up may touch nothing else in the account. stack.sh gives the parameters.
+
+Parameters:
+  Domain:
+    Type: String
+    Description: The service is reached at api.<this>
+    AllowedPattern: "[a-z0-9-]+(\\.[a-z0-9-]+)+"
+  Bucket:
+    Type: String
+    Description: Reports, finished sound and the nightly dump
+    AllowedPattern: "musagetes-[a-z0-9-]{1,50}"
+  Image:
+    Type: String
+    Description: The commit whose image runs. Any word as long as Tasks is 0
+  Tasks:
+    Type: Number
+    Description: 0 until image, keys and database are there. release.sh starts the first one
+    AllowedValues: [0, 1]
+  Cpu: { Type: Number, Default: 512 }
+  Memory: { Type: Number, Default: 1024 }
+  ReleaseUser:
+    Type: String
+    Description: The IAM user of this account who may take the release role
+    Default: musagetes
+
+Resources:
+  # ---------- network: two public subnets, no NAT ----------
+  Network:
+    Type: AWS::EC2::VPC
+    Properties:
+      CidrBlock: 10.0.0.0/24
+      EnableDnsSupport: true
+      EnableDnsHostnames: true
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  Gateway:
+    Type: AWS::EC2::InternetGateway
+    Properties: { Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+  GatewayInNetwork:
+    Type: AWS::EC2::VPCGatewayAttachment
+    Properties: { VpcId: !Ref Network, InternetGatewayId: !Ref Gateway }
+  SubnetA:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Network, CidrBlock: 10.0.0.0/26, AvailabilityZone: !Select [0, !GetAZs ""], Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+  SubnetB:
+    Type: AWS::EC2::Subnet
+    Properties: { VpcId: !Ref Network, CidrBlock: 10.0.0.64/26, AvailabilityZone: !Select [1, !GetAZs ""], Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+  Routes:
+    Type: AWS::EC2::RouteTable
+    Properties: { VpcId: !Ref Network, Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+  RouteOut:
+    Type: AWS::EC2::Route
+    DependsOn: GatewayInNetwork
+    Properties: { RouteTableId: !Ref Routes, DestinationCidrBlock: 0.0.0.0/0, GatewayId: !Ref Gateway }
+  RoutesOfA:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetA, RouteTableId: !Ref Routes }
+  RoutesOfB:
+    Type: AWS::EC2::SubnetRouteTableAssociation
+    Properties: { SubnetId: !Ref SubnetB, RouteTableId: !Ref Routes }
+  BalancerDoor:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: musagetes-balancer
+      GroupDescription: HTTPS from anywhere
+      VpcId: !Ref Network
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: 0.0.0.0/0 }]
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  ServiceDoor:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupName: musagetes-service
+      GroupDescription: Only from the balancer
+      VpcId: !Ref Network
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 58470, ToPort: 58470, SourceSecurityGroupId: !Ref BalancerDoor }]
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+
+  # ---------- balancer ----------
+  Certificate:                                   # waits here until its DNS record is there; stack.sh prints it
+    Type: AWS::CertificateManager::Certificate
+    Properties: { DomainName: !Sub "api.${Domain}", ValidationMethod: DNS, Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+  Balancer:
+    Type: AWS::ElasticLoadBalancingV2::LoadBalancer
+    DependsOn: RouteOut
+    Properties:
+      Name: musagetes
+      Type: application
+      Scheme: internet-facing
+      Subnets: [!Ref SubnetA, !Ref SubnetB]
+      SecurityGroups: [!Ref BalancerDoor]
+      LoadBalancerAttributes: [{ Key: idle_timeout.timeout_seconds, Value: "120" }]       # the service sends a byte every 20 s
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  Targets:
+    Type: AWS::ElasticLoadBalancingV2::TargetGroup
+    Properties:
+      Name: musagetes
+      TargetType: ip
+      VpcId: !Ref Network
+      Protocol: HTTP
+      Port: 58470
+      HealthCheckPath: /alive                    # not /health: a late backup is no reason to start again
+      HealthCheckIntervalSeconds: 15
+      HealthyThresholdCount: 2
+      UnhealthyThresholdCount: 3
+      TargetGroupAttributes: [{ Key: deregistration_delay.timeout_seconds, Value: "30" }]
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  Https:
+    Type: AWS::ElasticLoadBalancingV2::Listener
+    Properties:
+      LoadBalancerArn: !Ref Balancer
+      Protocol: HTTPS
+      Port: 443
+      SslPolicy: ELBSecurityPolicy-TLS13-1-2-2021-06
+      Certificates: [{ CertificateArn: !Ref Certificate }]
+      DefaultActions: [{ Type: forward, TargetGroupArn: !Ref Targets }]
+
+  # ---------- what is kept ----------
+  Files:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: RetainExceptOnCreate
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !Ref Bucket
+      VersioningConfiguration: { Status: Enabled }
+      LifecycleConfiguration:
+        Rules:
+          - { Id: old-versions, Status: Enabled, NoncurrentVersionExpiration: { NoncurrentDays: 7 }, ExpiredObjectDeleteMarker: true, AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 } }
+          - { Id: old-dumps, Status: Enabled, Prefix: backup/, NoncurrentVersionExpiration: { NoncurrentDays: 5 } }          # a dump is written over after a week, and the shorter of two rules counts: what somebody deletes is gone within fourteen days
+          - { Id: old-saved, Status: Enabled, Prefix: backup/before/, ExpirationInDays: 7 }          # what a restore saved. Then it is an older version, and goes like the dumps
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  Images:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: musagetes
+      ImageTagMutability: IMMUTABLE
+      LifecyclePolicy:
+        LifecyclePolicyText: '{"rules": [{"rulePriority": 1, "selection": {"tagStatus": "any", "countType": "imageCountMoreThan", "countNumber": 20}, "action": {"type": "expire"}}]}'
+      Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }]
+  Log:
+    Type: AWS::Logs::LogGroup
+    Properties: { LogGroupName: /musagetes, RetentionInDays: 30, Tags: [{ Key: project, Value: musagetes }, { Key: Name, Value: musagetes }] }
+
+  # ---------- roles ----------
+  StartRole:                                     # ECS itself, before the service runs: image, log, and the keys of the service
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-start
+      PermissionsBoundary: !Sub "arn:aws:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }] }
+      Policies:
+        - PolicyName: start
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - { Effect: Allow, Action: ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource: !GetAtt Images.Arn }
+              - { Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt Log.Arn }
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/settings"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/database"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/seal-key"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/push-key"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/speech-key"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/sign-in-secret"
+      Tags: [{ Key: project, Value: musagetes }]
+  SetupStartRole:                                # the same before `setup`, and the only one that reads the administrator's password
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-setup-start            # not musagetes-setup: that is who makes this stack
+      PermissionsBoundary: !Sub "arn:aws:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }] }
+      Policies:
+        - PolicyName: start
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - { Effect: Allow, Action: ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource: !GetAtt Images.Arn }
+              - { Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !GetAtt Log.Arn }
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/*"
+                  - !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password"
+      Tags: [{ Key: project, Value: musagetes }]
+  RunRole:                                       # the program: this bucket and nothing else
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-run
+      PermissionsBoundary: !Sub "arn:aws:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { Service: ecs-tasks.amazonaws.com }, Action: "sts:AssumeRole" }] }
+      Policies:
+        - PolicyName: files
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: ["s3:GetObject", "s3:PutObject", "s3:DeleteObject"], Resource: !Sub "${Files.Arn}/*" }
+              - { Effect: Allow, Action: "s3:ListBucket", Resource: !GetAtt Files.Arn }       # without it a file that is not there answers 403 and not 404
+      Tags: [{ Key: project, Value: musagetes }]
+  ReleaseRole:                                   # whoever brings a new version: image.sh and release.sh. It chooses which program runs with the keys, so it can read and change everything of everybody
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-release
+      PermissionsBoundary: !Sub "arn:aws:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument: { Version: "2012-10-17", Statement: [{ Effect: Allow, Principal: { AWS: !Sub "arn:aws:iam::${AWS::AccountId}:user/${ReleaseUser}" }, Action: "sts:AssumeRole" }] }
+      Policies:
+        - PolicyName: release
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - { Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*" }
+              - Effect: Allow
+                Action: ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer", "ecr:InitiateLayerUpload", "ecr:UploadLayerPart", "ecr:CompleteLayerUpload", "ecr:PutImage", "ecr:DescribeImages"]
+                Resource: !GetAtt Images.Arn
+              - { Effect: Allow, Action: ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"], Resource: "*", Condition: { StringEquals: { "aws:RequestedRegion": !Ref "AWS::Region" } } }
+              - { Effect: Allow, Action: "ecs:RunTask", Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/musagetes-setup:*", Condition: { ArnEquals: { "ecs:cluster": !GetAtt Cluster.Arn } } }
+              - { Effect: Allow, Action: "ecs:DescribeTasks", Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/musagetes/*" }
+              - { Effect: Allow, Action: ["ecs:UpdateService", "ecs:DescribeServices"], Resource: !Sub "arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:service/musagetes/musagetes" }
+              - { Effect: Allow, Action: "iam:PassRole", Resource: [!GetAtt StartRole.Arn, !GetAtt SetupStartRole.Arn, !GetAtt RunRole.Arn], Condition: { StringEquals: { "iam:PassedToService": ecs-tasks.amazonaws.com } } }
+              - { Effect: Allow, Action: ["logs:GetLogEvents", "logs:FilterLogEvents"], Resource: [!GetAtt Log.Arn, !Sub "arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/musagetes"] }
+              - { Effect: Allow, Action: "ssm:GetParameters", Resource: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/settings" }       # for the pages; it holds no key
+      Tags: [{ Key: project, Value: musagetes }]
+
+  # ---------- what runs ----------
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties: { ClusterName: musagetes, Tags: [{ Key: project, Value: musagetes }] }
+  ServiceTask:
+    Type: AWS::ECS::TaskDefinition
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain                  # what runs may still be an earlier one
+    Properties:
+      Family: musagetes
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      NetworkMode: awsvpc
+      Cpu: !Ref Cpu
+      Memory: !Ref Memory
+      ExecutionRoleArn: !GetAtt StartRole.Arn
+      TaskRoleArn: !GetAtt RunRole.Arn
+      ContainerDefinitions:
+        - Name: musagetes
+          Image: !Sub "${Images.RepositoryUri}:${Image}"
+          Essential: true
+          PortMappings: [{ ContainerPort: 58470 }]
+          LinuxParameters: { InitProcessEnabled: true }                    # as `init: true` in compose.yaml
+          Environment: [{ Name: MUSAGETES_STATE, Value: /tmp/state }]       # only the nightly dump passes through; nobody has to own a volume for it
+          Secrets:
+            - { Name: MUSAGETES_SETTINGS, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/settings" }
+            - { Name: MUSAGETES_DATABASE, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/database" }
+            - { Name: BACKUP_PASSWORD, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password" }
+            - { Name: SEAL_KEY, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/seal-key" }
+            - { Name: PUSH_KEY, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/push-key" }
+            - { Name: SPEECH_KEY, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/speech-key" }
+            - { Name: SIGN_IN_SECRET, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/sign-in-secret" }
+          LogConfiguration: { LogDriver: awslogs, Options: { awslogs-group: !Ref Log, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: service } }
+      Tags: [{ Key: project, Value: musagetes }]
+  SetupTask:                                     # makes the tables and ends; release.sh runs it before each new version
+    Type: AWS::ECS::TaskDefinition
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Family: musagetes-setup
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: { CpuArchitecture: ARM64, OperatingSystemFamily: LINUX }
+      NetworkMode: awsvpc
+      Cpu: 256
+      Memory: 512
+      ExecutionRoleArn: !GetAtt SetupStartRole.Arn
+      ContainerDefinitions:
+        - Name: setup
+          Image: !Sub "${Images.RepositoryUri}:${Image}"
+          Command: [setup]
+          Essential: true
+          LinuxParameters: { InitProcessEnabled: true }
+          Environment: [{ Name: MUSAGETES_STATE, Value: /tmp/state }]
+          Secrets:
+            - { Name: MUSAGETES_DATABASE, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/database" }
+            - { Name: MUSAGETES_ADMIN, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/admin" }
+            - { Name: MUSAGETES_ADMIN_PASSWORD, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/admin-password" }
+            - { Name: MUSAGETES_BACKUP_PASSWORD, ValueFrom: !Sub "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password" }
+          LogConfiguration: { LogDriver: awslogs, Options: { awslogs-group: !Ref Log, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: setup } }
+      Tags: [{ Key: project, Value: musagetes }]
+  Service:
+    Type: AWS::ECS::Service
+    DependsOn: Https
+    Properties:
+      ServiceName: musagetes
+      Cluster: !Ref Cluster
+      TaskDefinition: !Ref ServiceTask
+      LaunchType: FARGATE
+      DesiredCount: !Ref Tasks
+      PropagateTags: SERVICE                     # else what runs carries no mark, and its cost is missing where costs are told apart
+      EnableECSManagedTags: true
+      HealthCheckGracePeriodSeconds: 60
+      DeploymentConfiguration: { MinimumHealthyPercent: 100, MaximumPercent: 200, DeploymentCircuitBreaker: { Enable: true, Rollback: true } }       # the new one first, then the old one goes
+      NetworkConfiguration: { AwsvpcConfiguration: { AssignPublicIp: ENABLED, Subnets: [!Ref SubnetA, !Ref SubnetB], SecurityGroups: [!Ref ServiceDoor] } }       # the address is its only way out, for want of a NAT
+      LoadBalancers: [{ ContainerName: musagetes, ContainerPort: 58470, TargetGroupArn: !Ref Targets }]
+      Tags: [{ Key: project, Value: musagetes }]
+
+Outputs:
+  BalancerAddress: { Description: Where the CNAME of api goes, Value: !GetAtt Balancer.DNSName }
+  Cluster: { Value: !Ref Cluster }
+  Service: { Value: !GetAtt Service.Name }
+  TaskFamily: { Value: musagetes }
+  SetupTaskFamily: { Value: musagetes-setup }
+  BalancerFullName: { Description: LoadBalancer in CloudWatch, Value: !GetAtt Balancer.LoadBalancerFullName }
+  TargetsFullName: { Description: TargetGroup in CloudWatch, Value: !GetAtt Targets.TargetGroupFullName }
+  LogGroup: { Value: !Ref Log }
+  Bucket: { Value: !Ref Files }
+  Repository: { Value: !GetAtt Images.RepositoryUri }
+  Subnets: { Value: !Join [",", [!Ref SubnetA, !Ref SubnetB]] }
+  BalancerSecurityGroup: { Value: !Ref BalancerDoor }
+  ServiceSecurityGroup: { Value: !Ref ServiceDoor }
+  ReleaseRole: { Value: !GetAtt ReleaseRole.Arn }

@@ -43,6 +43,16 @@ def me():
         elif Path(r[1].strip()).name.startswith("codex"): claude = None
         pid = int(r[0])
     return f"claude:{claude}" if claude and not codex else f"codex:{codex}" if codex else None
+def folder(at=None):
+    """The name of the project this runs in: of the repository, also from one of its worktrees, else of the folder. The last part only. None where the name says nothing: at home, at the root, in a temporary folder."""
+    try:
+        at = Path(at or os.getcwd()).resolve(); none = [Path.home().resolve(), *(Path(p).resolve() for p in ("/tmp", "/var/tmp", tempfile.gettempdir()))]
+        for d in (at, *at.parents):
+            if d == none[0]: break
+            if (g := d / ".git").is_dir(): at = d; break
+            if g.is_file(): m = re.match(r"gitdir: (.+)/\.git/worktrees/[^/]+\s*$", g.read_text()); at = Path(m[1]) if m else d; break
+        return None if at == none[0] or any(at == p or p in at.parents for p in none[1:]) else at.name or None
+    except (OSError, ValueError, RuntimeError): return None                      # the folder is gone, or may not be read
 def address(a):
     if not a or not ADDRESS.fullmatch(a): sys.exit("no session address: run this inside Claude Code or Codex, or pass --to")
     return a
@@ -80,6 +90,7 @@ def call(path, body=None, wait=30):
 def command(path, body):
     """For a command that somebody waits for: 20 s of trying, then the error is theirs."""
     end = time.time() + 20; n = 1; bad = None
+    if path in ("/agent/put", "/agent/read") and body["session"] == me() and (f := folder()): body = {**body, "folder": f}                    # not when it is sent for another session
     while True:
         try: return call(path, body)
         except Refused as e:

@@ -3,7 +3,7 @@ No service that costs money is called: in place of the speech service a program 
 import atexit, contextlib, functools, gzip, http.client, io, json, math, os, shutil, socket, struct, subprocess, sys, tempfile, threading, time, unittest, urllib.parse, uuid
 from pathlib import Path
 from unittest import mock
-TMP = Path(tempfile.mkdtemp(prefix="mgt.", dir="/tmp")); BIN = next((p for p in ("/opt/homebrew/opt/postgresql@17/bin/", "/usr/lib/postgresql/17/bin/") if Path(p).is_dir()), "")
+TMP = Path(tempfile.mkdtemp(prefix="mgt.", dir="/tmp")); atexit.register(shutil.rmtree, TMP, ignore_errors=True); BIN = next((p for p in ("/opt/homebrew/opt/postgresql@17/bin/", "/usr/lib/postgresql/17/bin/") if Path(p).is_dir()), "")
 os.environ.update(MUSAGETES_STATE=str(TMP / "state"), MUSAGETES_CONFIG=str(TMP / "config.json"), MUSAGETES_DATABASE=f"host={TMP} dbname=t user=musagetes_app"); (TMP / "state").mkdir()
 import psycopg
 import clock, config, listen, postgres, rules, store, web, worker
@@ -38,6 +38,7 @@ def go_on(run, seconds, **more):
 def words(c): return [i.get("summary") or i["quote"] for i in c["items"]]
 REAL_EAR, REAL_AGAIN, REAL_HEARING = listen.Ear, listen.again, listen.hearing
 
+PUSH = web.push                                                                # the real one: Base puts another in its place
 class Base(unittest.TestCase):
     def setUp(self):
         self.me = "claude:" + str(uuid.uuid4()); self.said = [SAID[1]]; self.broken = 0; self.pushed = []; self.cookie = {}; test = self
@@ -54,7 +55,7 @@ class Base(unittest.TestCase):
     def patch(self, *a): p = mock.patch.object(*a); p.start(); self.addCleanup(p.stop)
     # the phone
     def phone(self, method, path, body=None, code=200, **headers):
-        r, b = http_(method, path, body, **{"Tailscale-User-Login": "o", "X-Talk": "1"}, **self.cookie, **headers); self.assertEqual(r.status, code, (path, b[:300])); return json.loads(b) if "json" in r.getheader("Content-Type") else b
+        r, b = http_(method, path, body, **{"Tailscale-User-Login": "o", "X-Talk": "1", "Accept-Language": "zh-CN", **self.cookie, **headers}); self.assertEqual(r.status, code, (path, b[:300])); return json.loads(b) if "json" in r.getheader("Content-Type") else b
     def post(self, path, body=None, code=200, **h): return self.phone("POST", "/api/" + path, {} if body is None else body, code, **h)
     def home(self): return self.phone("GET", "/api/home")
     def draft(self, t=None): return self.phone("GET", "/api/draft/" + (t or self.tid))
@@ -103,6 +104,14 @@ class Flow(Base):
     def test_what_was_deleted_never_leaves(self):
         self.said = [SAID[0], {"start": 9, "end": 11, "text": SAID[1]["text"]}]; a, b = self.heard(); self.post("edit/" + self.tid, {a["id"]: {"gone": True}}); self.post("edit/" + self.tid, {b["id"]: {"summary": "标题用五个字"}}); m = self.send()
         self.assertEqual([(i["summary"], i["edited_by_owner"]) for i in m["items"]], [("标题用五个字", True)]); self.assertNotIn("第一条", json.dumps(m, ensure_ascii=False))
+    def test_a_sentence_struck_out_of_a_row_is_told_to_nobody(self):
+        self.said = SAID; a, = self.heard(); self.assertIn("第一条", a["quote"]); self.post("edit/" + self.tid, {a["id"]: {"summary": "标题改短一点。"}}); m = self.send(); i, = m["items"]
+        self.assertEqual((i["summary"], i["edited_by_owner"], "quote" in i), ("标题改短一点。", True, False)); self.assertNotIn("第一条", json.dumps(m, ensure_ascii=False)); self.assertEqual(m.get("as_spoken", []), [])
+        found = lambda w: len(self.phone("GET", "/api/archive?" + urllib.parse.urlencode({"words": w, "todo": self.tid}))["entries"]); self.assertEqual((found("标题改短"), found("第一条")), (1, 0))
+    def test_what_was_struck_out_stays_out_when_the_rest_reads_like_the_sentence_of_the_model(self):
+        with mock.patch.object(worker.listen, "recap", lambda items, title: items[0].update(summary="标题改短", by_model=True)), mock.patch.object(store, "reachable", lambda *a: False): self.said = SAID; a, = self.heard()
+        for words in ("第一条可以。标题改短", "标题改短"): self.post("edit/" + self.tid, {a["id"]: {"summary": words}})
+        i, = self.send()["items"]; self.assertEqual((i["summary"], i["edited_by_owner"], "quote" in i, "by_model" in i), ("标题改短", True, False, False))
     def test_nothing_unseen_is_sent(self):
         shown = self.heard(); self.heard(); self.post("send/" + self.tid, {"shown": [i["id"] for i in shown]}, 409); self.assertEqual(self.letters(), []); self.assertEqual(len(self.send()["items"]), 2)
     def test_sending_twice(self):
@@ -111,7 +120,7 @@ class Flow(Base):
         self.heard(); e = lambda k, **c: self.post("edit/" + self.tid, {k: c}); e("note-1", summary="标题用黑体"); e("note-1", summary="标题用宋体"); e("note-2", summary="x"); e("note-2", gone=True); e("note-3", summary="y"); e("note-3", gone=True); e("note-3", gone=False)
         self.assertEqual([(i.get("summary") or i["quote"], i.get("edited_by_owner", False)) for i in self.send()["items"]], [("标题改短一点。", False), ("标题用宋体", True), ("y", True)])
     def test_the_phone_is_called_only_when_it_is_not_looking(self):
-        self.pushed.clear(); self.heard(); sql("update todo set notify_at = now() where notify_at is not null and id = %s", self.tid); web.tell(); self.assertEqual([p[1] for p in self.pushed if p[2] == self.tid], ["1 段话，等你发送"]); web.tell(); self.assertEqual(len([p for p in self.pushed if p[2] == self.tid]), 1)
+        self.pushed.clear(); self.heard(); sql("update todo set notify_at = now() where notify_at is not null and id = %s", self.tid); web.tell(); self.assertEqual([p[1] for p in self.pushed if p[2] == self.tid], [("{0} 段话，等你发送", 1)]); web.tell(); self.assertEqual(len([p for p in self.pushed if p[2] == self.tid]), 1)
         self.post("drop/" + self.tid); self.pushed.clear(); self.heard(); self.draft(); sql("update todo set notify_at = now() where notify_at is not null and id = %s", self.tid); web.tell(); self.assertEqual([p for p in self.pushed if p[2] == self.tid], [])
     def test_what_was_said_can_be_dropped(self):
         self.said_and_sent(); self.heard(); self.post("drop/" + self.tid); self.assertEqual((len(self.letters()), self.draft()["stage"]), (1, None)); self.assertIsNone(self.card("docs")); self.post("drop/" + self.tid, code=409)
@@ -240,11 +249,11 @@ class Flow(Base):
         self.assertEqual([e["id"] for e in past("甲乙")["entries"]], []); r = past("独角兽"); self.assertEqual((r["waiting"], r["entries"]), ([w], [])); self.assertEqual(past("等着 独角兽")["waiting"], [w]); self.assertEqual(past("等着 独 角 兽 等 着 独 角 没有")["waiting"], [])
     def test_the_version_is_of_all_that_an_open_page_holds(self):
         with tempfile.TemporaryDirectory() as t:
-            [shutil.copy(HERE / f, t) for f in ("app.html", "backend.js", "scenes.js")]
+            [shutil.copy(HERE / f, t) for f in ("app.html", "words.js", "backend.js", "scenes.js")]
             with mock.patch.object(web.front, "HERE", Path(t)):
                 seen = [web.front.version()]
-                for f in ("app.html", "backend.js", "scenes.js"): (Path(t) / f).open("a").write(" "); seen.append(web.front.version())
-        self.assertEqual(len(set(seen)), 4)
+                for f in ("app.html", "words.js", "backend.js", "scenes.js"): (Path(t) / f).open("a").write(" "); seen.append(web.front.version())
+        self.assertEqual(len(set(seen)), 5)
     def test_a_page_of_the_version_before_goes_on(self):
         self.report(final=True, title="成品"); h = self.phone("GET", "/api/home"); self.assertTrue(h["artifacts"]); self.assertEqual(sorted(x["id"] for x in h["letters"] + h["artifacts"]), sorted(x["id"] for x in h["done"]["entries"])); self.assertNotIn("letters", self.phone("GET", "/api/home?list&393x780"))
     def test_what_was_sent_can_be_changed_or_taken_back(self):
@@ -253,6 +262,15 @@ class Flow(Base):
         self.assertEqual([r["id"] for r in self.card("letters", t)["rows"]], ["a", "c"]); self.assertEqual([q["id"] for q in self.card("surveys", t)["questions"]], ["b"]); self.post("correct/" + t, {"b": None}, 409)
         self.post("correct/" + t, {"a": "改天再说", "note-1": "另外一句"}); self.due(t); clock.second(); c = self.last(t); self.assertEqual((next(a for a in c["answers"] if a["id"] == "a")["text"], c["remarks"]), ("改天再说", ["另外一句"]))
         n = len(self.letters(t)); self.post("correct/" + t, {"c": "今天"}); self.due(t); clock.second(); self.assertEqual(len(self.letters(t)), n)                       # the same answer again is no news
+    def test_a_session_without_a_name_is_told_by_the_folder_it_works_in(self):
+        """Never by its number. An older one tells it when it comes back; the first one stays, and a name goes before it."""
+        def asked(**kw): t = self.ask("a", **kw); self.post(f"save/{t}/a", {"choice": "今天"}); self.due(t); return t
+        by = lambda t: self.card("letters", t)["asker"]; me = lambda: setattr(self, "me", "claude:" + str(uuid.uuid4()))
+        me(); t = asked(); self.assertEqual(by(t), {"folder": None, "program": "Claude Code"}); i = self.last(t)["id"]
+        self.agent("read", id=i); self.assertIsNone(by(t)["folder"]); self.agent("read", id=i, folder="/private/path/shop"); self.assertIsNone(by(t)["folder"]); self.agent("read", id=i, folder="shop"); self.agent("read", id=i, folder="other"); self.assertEqual(by(t), {"folder": "shop", "program": "Claude Code"})
+        self.agent("name", name="shop/clerk"); self.assertEqual(by(t), {"name": "shop/clerk"})
+        for told, kept in (("a\u202eb<c>\n d", "abc d"), ("长" * 300, "长" * 59 + "…"), ("\u200b", None), ("", None), ("/home/you/shop", None), ("a/b", None), ("C:\\a\\shop", None), ({"x": 1}, None), (7, None)): me(); self.assertEqual(by(asked(folder=told)), {"folder": kept, "program": "Claude Code"}, told)
+        self.me = "codex:" + str(uuid.uuid4()); self.assertEqual(by(asked(folder="shop")), {"folder": "shop", "program": "Codex"})
     def test_a_questionnaire_that_was_sent_is_shown_as_asked_and_answered_again(self):
         """What the phone reads and sends when somebody chooses again: the correction names the letter before and goes only to the session that asked."""
         asked = [{"id": "a", "text": "哪天？周五有窗口", "why": "只有一次", "recommended": "今天", "options": [{"label": "今天", "detail": "快"}, {"label": "明天"}]}, {"id": "b", "text": "叫什么？", "options": OPTIONS}, {"id": "c", "text": "备份？"}]
@@ -296,7 +314,7 @@ class Flow(Base):
         self.said = [SAID[0], {"start": 9, "end": 11, "text": SAID[1]["text"]}]; a, b = self.heard(); to = {"block_id": "z9", "path": "p:nth-of-type(7)", "target": "最后一段", "section": "尾声"}; put = lambda at, code=200: self.post("edit/" + self.tid, {a["id"]: {"at": at}}, code)
         there = lambda: {i["id"]: i for i in self.draft()["items"]}; put(to); now = there(); self.assertEqual(now[b["id"]], b); self.assertEqual({k: v for k, v in now[a["id"]].items() if a.get(k) != v}, {**to, "place": "最后一段", "placed": True, **({"tapped": []} if a["tapped"] else {})})
         for bad in ("z", None, {}, {**to, "path": 5}, {"path": "p"}): put(bad); self.assertEqual(there(), now)
-        self.post("edit/" + self.tid, {a["id"]: {"summary": "换了话"}}); self.assertEqual(there()[a["id"]]["path"], to["path"]); self.send(self.draft()["items"]); self.assertEqual([(i["summary"], i["quote"], i["block"], i["placed_by_owner"]) for i in self.last()["items"][:1]][0], ("换了话", a["quote"], {"path": to["path"], "section": "尾声", "text": "最后一段"}, True)); put(to, 409); i = rules.item("x", block_id="b", path="p", target="甲段", place="甲段", tapped=["甲"]); self.assertEqual(rules.corrected(i, {"x": {"at": {"block_id": "b", "path": "p", "target": "甲段", "section": ""}}}), rules.corrected(i, {}))          # put back: as if it had never been moved
+        self.post("edit/" + self.tid, {a["id"]: {"summary": "换了话"}}); self.assertEqual(there()[a["id"]]["path"], to["path"]); self.send(self.draft()["items"]); self.assertEqual([(i["summary"], "quote" in i, i["block"], i["placed_by_owner"]) for i in self.last()["items"][:1]][0], ("换了话", False, {"path": to["path"], "section": "尾声", "text": "最后一段"}, True)); put(to, 409); i = rules.item("x", block_id="b", path="p", target="甲段", place="甲段", tapped=["甲"]); self.assertEqual(rules.corrected(i, {"x": {"at": {"block_id": "b", "path": "p", "target": "甲段", "section": ""}}}), rules.corrected(i, {}))          # put back: as if it had never been moved
     def test_the_second_device_does_not_move_what_the_first_one_moved(self):
         a = self.heard()[0]; at = lambda n, was: {a["id"]: {"at": {"block_id": n, "path": "p#" + n, "target": n, "section": "", "was": was}}}; path = lambda: self.draft()["items"][0]["path"]
         self.post("edit/" + self.tid, at("b", a["path"])); self.post("edit/" + self.tid, at("c", a["path"]), 409); self.assertEqual(path(), "p#b"); self.post("edit/" + self.tid, at("b", a["path"])); self.post("edit/" + self.tid, at("c", "p#b")); self.assertEqual(path(), "p#c")
@@ -311,8 +329,17 @@ class Flow(Base):
         r, _ = http_("GET", "/api/home", **{"Tailscale-User-Login": "x"}); self.assertEqual(r.status, 403); r, _ = http_("POST", "/api/drop/" + self.tid, {}, **{"Tailscale-User-Login": "o"}); self.assertEqual(r.status, 403); self.agent("read", 401, token="x"); r, _ = http_("GET", "/health"); self.assertEqual(r.status, 200)
         r, page = http_("GET", "/", **{"Tailscale-User-Login": "o", "X-Forwarded-Proto": "https"}); c = r.getheader("Set-Cookie"); self.assertIn("Secure", c); self.assertIn("HttpOnly", c); self.assertTrue(r.getheader("X-Version")); r, _ = http_("GET", "/t/" + self.tid, **{"Tailscale-User-Login": "o", "Cookie": "a b=c; " + c.split(";")[0]}); self.assertIsNone(r.getheader("Set-Cookie")); self.agent("read", 401, token=c.split(";")[0][10:]); self.phone("GET", "/t/none", code=404)
     def test_one_phone_is_told_once(self):
-        a, b = (store.phone(web.PERSON, None, "iPhone")[0] for _ in "ab"); sub = {"endpoint": "https://web.push.apple.com/" + uuid.uuid4().hex, "keys": {"p256dh": "k", "auth": "s"}}; mine = lambda: [i for i, v in store.phones(web.PERSON) if v == sub]
+        a, b = (store.phone(web.PERSON, None, "iPhone")[0] for _ in "ab"); sub = {"endpoint": "https://web.push.apple.com/" + uuid.uuid4().hex, "keys": {"p256dh": "k", "auth": "s"}}; mine = lambda: [i for i, v in store.phones(web.PERSON) if v == {**sub, "lang": "zh"}]
         self.assertTrue(store.device(store.Who(web.PERSON), sub)); self.assertFalse(store.device(a, sub)); self.assertEqual(mine(), [a.device]); self.assertFalse(store.device(b, sub)); self.assertEqual(mine(), [b.device]); self.assertFalse(store.device(store.Who(web.PERSON), sub)); self.assertEqual(mine(), [b.device]); store.forget_phone(web.PERSON, b.device); self.assertEqual(mine(), []); self.post("device", {**sub, "endpoint": "https://evil.example/x"}, 400)
+    def test_a_phone_is_told_in_its_own_language(self):
+        """Each phone of one person in the language it came with last; what an agent asked stays as it is."""
+        subs = {n: {"endpoint": f"https://web.push.apple.com/{uuid.uuid4().hex}", "keys": {"p256dh": "k", "auth": "s"}} for n in ("zh-CN,zh;q=0.9", "en-US,en;q=0.9")}
+        for n, x in subs.items(): self.cookie = {}; self.post("device", x, **{"Accept-Language": n})
+        told = {}; hook = lambda sub, data, **kw: told.update({sub["endpoint"]: json.loads(data)["body"]})
+        with mock.patch("pywebpush.webpush", hook), mock.patch.object(web, "vapid", lambda: ("k", "k")), mock.patch.object(web, "config", lambda: {}):
+            PUSH(web.PERSON, "计划", ("{0} 段话，等你发送", 2), "x"); self.assertEqual(sorted(told.values()), ["2 remarks, ready to send", "2 段话，等你发送"]); PUSH(web.PERSON, "计划", "哪天上线？", "x"); self.assertEqual(set(told.values()), {"哪天上线？"})
+            self.post("device", subs["zh-CN,zh;q=0.9"], **{"Accept-Language": "fr"}); PUSH(web.PERSON, "计划", ("一天了，对方还没读",), "x"); self.assertEqual(set(told.values()), {"Not read after a day"})
+        for i, v in store.phones(web.PERSON): store.forget_phone(web.PERSON, i)
     def test_a_letter_until_it_is_read(self):
         c = self.said_and_sent(); self.later(60); n = self.agent("wait", process="p", take=True)["notices"]; self.assertEqual([(x["kind"], x["id"], x["session"]) for x in n], [("letter", c["id"], self.me)]); self.assertIn("musagetes read " + c["id"], n[0]["text"]); self.assertEqual(self.agent("wait", process="p")["notices"], [])
         f = c["files"][0]; r, b = http_("GET", f["url"], Authorization="Bearer " + TOKEN); self.assertEqual((r.status, b), (200, "<h1>测试</h1><p>x</p>".encode())); r, _ = http_("GET", f["url"].replace("/report", "/film-x"), Authorization="Bearer " + TOKEN); self.assertEqual(r.status, 404)
@@ -410,11 +437,19 @@ class Flow(Base):
     def test_the_persons_letter_is_not_answered_and_no_phone_rings(self):
         ops = self.two(); c = self.said_and_sent(); self.later(60); self.agent("read"); self.pushed.clear(); self.assertEqual(self.tell(self.me, "好", 400, reply_to=c["id"])["error"], "机主的信不用回。有结果用 send，有问题用 ask。没有发出。"); self.assertEqual(self.tell(ops, "好", 404, reply_to=c["id"])["error"][:6], "没有这封信，")
         web.tell(); self.assertEqual((self.pushed, sql("select count(*) from message where to_session is null")), ([], [(0,)])); self.agent("tell", 401, token="n" * 43, request_id="x", text="x", to="studio/ops")
+    def test_a_file_used_again_stays_in_the_backup_when_an_old_database_comes_back(self):
+        """A report is refused and its file swept; the same request comes again and is taken. Then the database of the hour between comes back, with its old record of the file."""
+        to = TMP / "nightly"; to.mkdir(); (TMP / "config.json").write_text(json.dumps({"backup": {"to": str(to), "database": f"host={TMP} dbname=t user=super"}})); self.addCleanup((TMP / "config.json").unlink); at = ["-h", TMP, "-U", "super", "-d", "t"]
+        q = dict(request_id=uuid.uuid4().hex, kind="report", source="r.html", html="<p>twice</p>"); before = {k for k, in sql("select key from file")}; self.agent("put", 400, **q, title=""); (k,), = sql("select key from file where key <> all (%s)", list(before))
+        sql("update file set drop_at = now() where key = %s", k); store.sweep_files(); self.assertFalse(store.files.path(k).exists()); sql("update dropped set at = now() - interval '20 days' where key = %s", k); subprocess.run([BIN + "pg_dump", "-Fc", "-f", TMP / "hour", *at], check=True, **quiet)
+        t = self.agent("put", **q, title="twice")["id"]; self.assertEqual(sql("select file from todo where id = %s", t), [(k,)]); self.assertNotIn(k, store.dropped()); clock.backup(True); yesterday = to / "musagetes-8.dump"; next(to.glob("*.dump")).rename(yesterday); os.utime(yesterday, (time.time() - 86400,) * 2)
+        store.files.path(k).unlink(); subprocess.run([BIN + "pg_restore", "--clean", "--if-exists", "--exit-on-error", *at, TMP / "hour"], check=True, **quiet); self.assertIn(k, store.dropped()); self.assertFalse(sql("select 1 from todo where id = %s", t))
+        clock.backup(True); self.assertTrue((to / "files" / k).is_file()); self.assertIn(k, subprocess.run([BIN + "pg_restore", "-a", "-t", "todo", "-f", "-", yesterday], check=True, capture_output=True, text=True).stdout)
     def test_a_backup_made_at_night_does_not_stand_for_the_next_day(self):
         import datetime; at = lambda d, h: time.mktime((2026, 12, d, h, 30, 0, 0, 0, -1)); last = lambda d, h: datetime.datetime.fromtimestamp(at(d, h)).astimezone(); self.patch(clock, "settings", lambda: {"backup": {"to": str(TMP / "night"), "database": f"host={TMP} dbname=t user=super"}})
         for made, now_, due in ((last(25, 1), at(25, 5), True), (last(25, 5), at(25, 23), False), (last(25, 5), at(26, 3), False), (last(25, 5), at(26, 5), True)):
             done = []; self.patch(store, "last_backup", lambda made=made: made); self.patch(store, "backed_up", lambda: done.append(1)); local = time.localtime(now_)
-            with mock.patch.object(clock, "time", mock.Mock(localtime=lambda *a: local, mktime=time.mktime, strftime=time.strftime)): clock.backup()
+            with mock.patch.object(clock, "time", mock.Mock(localtime=lambda *a: local, mktime=time.mktime, strftime=time.strftime, strptime=time.strptime, time=lambda now_=now_: now_)): clock.backup()
             self.assertEqual(bool(done), due, (made, now_))
     def test_the_same_computer_again_keeps_its_sessions(self):
         self.assertTrue(store.this_computer(web.PERSON, "n" * 43, "mac")); self.agent("read", 401); self.assertEqual(self.agent("read", token="n" * 43), {"letters": []}); self.assertEqual(sql("select count(*) from credential where kind = 'computer'"), [(1,)]); store.this_computer(web.PERSON, TOKEN, "renamed"); self.agent("read")
@@ -433,7 +468,7 @@ class Minute(Base):
     def test_five_minutes_after_the_first_act_it_leaves_whatever_comes(self):
         t = self.ask("a"); self.pick(t, "今天")
         for i in range(5): self.later(50); self.pick(t, ["明天", "今天"][i % 2]); self.assertEqual(self.notices(), [])
-        self.later(40); self.said_and_sent(); self.assertEqual(self.notices(), []); self.later(9); self.assertEqual(self.notices(), []); self.later(1); n = self.notices(); self.assertIn("有 2 封信", n[0]["text"]); self.notices(told=[n[0]["id"]])       # 4:50, and 5:00
+        self.later(40); self.said_and_sent(); self.assertEqual(self.notices(), []); self.later(10); n = self.notices(); self.assertIn("有 2 封信", n[0]["text"]); self.notices(told=[n[0]["id"]])       # 4:50, and 5:00. The real clock goes on meanwhile: a second is too little to be sure of
         d = self.report(); self.post("verdict/" + d, {"verdict": "none", "log": LOOKS}); self.later(59); self.assertEqual(self.notices(), []); self.later(1); self.assertEqual([x["id"] for x in self.notices()], self.letters(d))                 # and the next begins anew
     def test_a_colleague_waits_for_no_minute_and_stands_in_no_line_of_the_person(self):
         ops = self.two(); self.notices(take=True); word = lambda text: self.tell(ops, text, to="studio/lead")["id"]; t, u = self.ask("a"), self.ask("a"); self.pick(t, "今天"); self.pick(u, "明天"); a = word("现在就到")
@@ -556,7 +591,7 @@ class Words(unittest.TestCase):
         self.assertEqual(at((5100, "hold", "a"), (8000, "free", None), (9100, "hold", "a"), u=two), [(two["text"], "a")]); self.assertEqual(at((5100, "hold", "a"), (9100, "hold", "b"), (9500, "tap", "c"), u=two), [(two["text"], "c")]); self.assertEqual(at((5100, "hold", "a"), u=two), [(two["text"], "a")])
     def test_a_pause_inside_a_sentence_is_kept_with_its_time(self):
         u = {"start": 1, "end": 4, "text": "标题改短，页脚删掉。"}; ws = lambda gap: [[1, 1.4, "标题"], [1.4, 2, "改短"], [2 + gap, 3, "页脚"], [3, 4, "删掉"]]
-        self.assertEqual(rules.sentences({**u, "words": ws(.6)}), [{"start": 1, "end": 4, "text": u["text"], "cuts": [[5, 2.6]]}]); self.assertNotIn("cuts", rules.sentences({**u, "words": ws(.3)})[0]); self.assertNotIn("cuts", rules.sentences(u)[0])
+        self.assertEqual(rules.sentences({**u, "words": ws(.6)}), [{"start": 1, "end": 4, "text": u["text"], "cuts": [[5, 2.6]], "exact": True}]); self.assertNotIn("cuts", rules.sentences({**u, "words": ws(.3)})[0]); self.assertNotIn("cuts", rules.sentences(u)[0])
     def test_without_punctuation_a_pause_ends_a_sentence(self):
         w = lambda *x: {"start": x[0][0], "end": x[-1][1], "text": "".join(t for *_, t in x), "words": [list(y) for y in x]}; cut = lambda *x: [y["text"] for y in rules.sentences(w(*x))]; long = [(n, n + 1, "长") for n in range(11)]
         self.assertEqual(cut((0, 1, "标题"), (1.3, 2, "改短")), ["标题改短"]); self.assertEqual(cut((0, 1, "标题"), (2, 3, "3.5"), (4, 5, "改短")), ["标题", "3.5", "改短"])
@@ -593,9 +628,23 @@ class Words(unittest.TestCase):
         w = lambda *x: [[a, b, t] for a, b, t in x]; u = {"start": 0, "end": 10, "text": "第3列删掉。把 Dashboard 换成中文。"}; ws = w((1, 1.4, "第"), (1.4, 1.8, "3"), (1.8, 2, "列"), (2, 2.2, "删"), (2.2, 2.5, "掉"), (6, 6.2, "把"), (-1, -1, " "), (6.3, 7, "dashboard"), (-1, -1, " "), (7, 7.2, "换"), (7.2, 7.4, "成"), (7.4, 7.6, "中"), (7.6, 7.9, "文"))
         times = lambda **kw: [(x["start"], x["end"]) for x in rules.sentences({**u, **kw})]; shared = times(words=[]); self.assertEqual(times(words=ws), [(1, 2.5), (6, 10)]); self.assertEqual(times(), shared); self.assertEqual(shared[0][1], shared[1][0])
         third = [[a, b, "三" if t == "3" else t] for a, b, t in ws]; joined = ws[:4] + w((2.2, 6.2, "掉把")) + ws[6:]
-        for bad in (third, ws[:-1], ws + ws[-1:], joined, [ws[0], [.5, .6, "3"], *ws[2:]], [[-1, -1, ws[0][2]], *ws[1:]]): self.assertEqual(times(words=bad), shared, bad)
+        self.assertEqual(times(words=third), times(words=ws))                    # written otherwise in the middle: the ends of both sentences are certain
+        for bad in ([[a, b, "三" if t == "3" else "这" if t == "第" else t] for a, b, t in ws], ws[:-1], ws + ws[-1:], joined, [ws[0], [.5, .6, "3"], *ws[2:]], [[-1, -1, ws[0][2]], *ws[1:]]): self.assertEqual(times(words=bad), shared, bad)
         more = {"start": 0, "end": 12, "text": "好。改短。删掉。"}; cross = w((1, 1.5, "好"), (3, 3.5, "改"), (3.5, 6, "短删"), (6, 6.5, "掉")); self.assertEqual(rules.sentences({**more, "words": cross}), rules.sentences(more))      # the first one alone would be known
         self.assertEqual([x["text"] for x in rules.sentences({**u, "words": ws})], ["第3列删掉。", "把 Dashboard 换成中文。"]); self.assertEqual(rules.sentences({"start": 1, "end": 2, "text": "。", "words": []}), [])
+    def test_english_sentences_are_told_apart_where_their_seconds_are_certain(self):
+        def say(t, s=0): ws = [[round(s + k * .4, 2), round(s + k * .4 + .3, 2), w] for k, w in enumerate(t.split())]; return {"start": ws[0][0], "end": ws[-1][1], "text": t, "words": ws}
+        cut = lambda u: [x["text"] for x in rules.sentences(u)]; two = say("Private note. Send later.")
+        self.assertEqual(rules.sentences(two), [{"start": 0, "end": .7, "text": "Private note.", "exact": True}, {"start": .8, "end": 1.5, "text": "Send later.", "exact": True, "gap": True}])
+        self.assertEqual([cut(say(t)) for t in ("Make it v2.0 at a.b.com/x for $3.5 now.", 'He said "stop." Then go!', "Wait... what?! No")], [["Make it v2.0 at a.b.com/x for $3.5 now."], ['He said "stop."', "Then go!"], ["Wait...", "what?!", "No"]])
+        for whole in ({**two, "words": []}, {**two, "words": two["words"][:-1]}, say("先停。Send it. Send later."[3:] + " 好")): self.assertEqual(cut(whole), [whole["text"]])          # not certain, or with Chinese in it
+        self.assertEqual(cut(say("先停。 Send it. Now.")), ["先停。", "Send it. Now."])
+        log = lambda *ev: {"blocks": {"a": "", "b": ""}, "duration": 9000, "events": [{"t": t, "type": "hold", "id": i} for t, i in ev]}; rows = lambda us, *ev: [(r["block_id"], r["quote"]) for r in rules.said_rows([x for u in us for x in rules.sentences(u)], log(*ev))]
+        self.assertEqual(rows([two], (0, "a"), (800, "b")), [("a", "Private note."), ("b", "Send later.")]); self.assertEqual(rows([two], (0, "a")), [("a", two["text"])])
+        self.assertEqual(rows([say("Too expensive."), say("Cut it in half.", 1)], (0, "a")), [("a", "Too expensive. Cut it in half.")]); self.assertEqual(rows([say("标题太长"), say("OK. Cut it.", 1)], (0, "a")), [("a", "标题太长OK. Cut it.")])
+        self.assertEqual([rules.together([{"text": t} for t in x]) for x in (("Cut it.", ""), ("", "Cut it."), ("Cut ", "it"), ("Cut it", ", now"), ("Dashboard", "title", "改短"), ("It is", "(maybe) gone"), ())], ["Cut it.", "Cut it.", "Cut it", "Cut it, now", "Dashboardtitle改短", "It is (maybe) gone", ""])
+        r = rules.said_rows(rules.sentences({**say("Move this up"), "cuts": []}), log((0, "a")))[0]; self.assertEqual(r["quote"], "Move this up"); part = {"start": 0, "end": 3, "text": "well-known", "cuts": [[5, 1.5]]}; self.assertEqual(rows([], (0, "a")), []); self.assertEqual([x["quote"] for x in rules.said_rows([part], log((0, "a"), (1500, "b")))], ["well-", "known"])
+        self.assertEqual("".join(x["quote"] for x in rules.said_rows([{**part, "text": "3.5", "cuts": [[2, 1.5]]}], log((0, "a"), (1500, "b"), (1900, "a")))), "3.5")
     def test_what_was_said_does_not_jump_back_while_they_talk_on(self):
         """What the speech service really answered to forty seconds of a made-up voice, every change of it. Its full stops come late, and until then its words change."""
         ls = [json.loads(l) for l in gzip.decompress((HERE / "backend/proof/said.jsonl.gz").read_bytes()).splitlines()]; true = [0, 3.54, 6.84, 10.31, 15.25, 19.21, 21.33, 27.66, 35.51]; cuts, at, ws, done = {}, {}, {}, []
@@ -642,8 +691,13 @@ HEAR = '''
 import json, struct, sys
 c = json.loads(sys.stdin.buffer.readline()); out = lambda **v: print(json.dumps(v), flush=True); at = 0; held = b""; later = {}                    # the words of a finished sentence come once
 def second(b):
-    s = struct.unpack("<%dh" % (len(b) // 2), b); m = s[len(s) // 4: 3 * len(s) // 4]
-    return round((sum(x < 0 <= y for x, y in zip(m, m[1:])) * 16000 / len(m) - 300) / 40) if max(map(abs, m), default=0) > 1000 else None
+    s = struct.unpack("<%dh" % (len(b) // 2), b); m = s[len(s) // 4: 3 * len(s) // 4]; top = max(map(abs, m), default=0); up, low = [], False
+    if top <= 1000: return None
+    for i, x in enumerate(m):                                                   # only the loud waves: where a tone begins or ends, the noise of the coding was heard as the next pitch
+        if x < -top / 3: low = True
+        elif x > top / 3 and low: up.append(i); low = False
+    gaps = sorted(b - a for a, b in zip(up, up[1:])); near = [g for g in gaps if abs(g - gaps[len(gaps) // 2]) <= max(2, gaps[len(gaps) // 2] / 8)]
+    return round((16000 * len(near) / sum(near) - 300) / 40) if near else None
 rows = []
 while b := sys.stdin.buffer.read1(6400):
     held += b
@@ -773,8 +827,9 @@ class Installed(unittest.TestCase):
         self.fail("never: " + (self.home / "log").read_text()[-300:])
     def listen(self, *cmd):
         with open(self.said, "w") as f: return self.start(*(cmd or (self.cmd, "listen")), me=self.me, stdin=subprocess.PIPE, stdout=f, stderr=subprocess.STDOUT)
-    def later(self, s=60, **more):
-        with psycopg.connect(f"host={self.state}/pg dbname=musagetes", autocommit=True) as c: go_on(c.execute, s, **more)
+    def later(self, s=60, **more): go_on(self.sql, s, **more)
+    def sql(self, q):
+        with psycopg.connect(f"host={self.state}/pg dbname=musagetes", autocommit=True) as c: r = c.execute(q); return r.fetchall() if r.description else None
     def heard(self, part): return self.until(lambda: next((l for l in self.said.read_text().splitlines() if part in l), None))
     def ask(self, *a): r = self.run_("ask", str(self.q), "--title", "问", *a, me=self.me); self.assertEqual(r.returncode, 0, r.stderr); return r.stdout.strip()[3:]
 class Whole(Installed):

@@ -1,0 +1,239 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Musagetes, what is watched. A stack of its own, so that a new version of the service never touches it.
+
+# The alarms send nothing: the monitor (monitor/README.md) reads them every five minutes and tells whoever is on duty.
+# Only the budget writes a mail by itself, for the case that the monitor is down.
+Parameters:
+  Cluster: {Type: String}
+  Service: {Type: String}
+  LoadBalancer: {Type: String, Description: "Its full name, app/musagetes.../...", AllowedPattern: "app/musagetes.+"}
+  TargetGroup: {Type: String, Description: "Its full name, targetgroup/musagetes.../...", AllowedPattern: "targetgroup/musagetes.+"}
+  Certificate: {Type: String, Description: "The ARN of the certificate of the API"}
+  LogGroup: {Type: String, AllowedPattern: "/musagetes.*"}
+  Bucket: {Type: String, AllowedPattern: "musagetes-.+"}
+  WatchedBy: {Type: String, Description: "The ARN of the user that may take the role musagetes-watch"}
+  Mail: {Type: String, NoEcho: true, Description: "Who gets the mail of the budget. Typed in when the stack is made, and kept nowhere else"}
+  Budget: {Type: Number, Default: 60, Description: "US dollars a month, AWS alone"}
+  Image: {Type: String, Description: "An image of the service, with its tag. restore.sh takes the one that runs"}
+
+Resources:
+  NoContainer:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-no-container
+      AlarmDescription: 云端没有一个能用的容器
+      Namespace: AWS/ApplicationELB
+      MetricName: HealthyHostCount
+      Dimensions: [{Name: LoadBalancer, Value: !Ref LoadBalancer}, {Name: TargetGroup, Value: !Ref TargetGroup}]
+      Statistic: Minimum
+      Period: 60
+      EvaluationPeriods: 3
+      ComparisonOperator: LessThanThreshold
+      Threshold: 1
+      TreatMissingData: breaching
+  ServiceFails:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-service-fails
+      AlarmDescription: 云端服务 5 分钟里出错 10 次以上             # a late backup makes /health say 503, twice in five minutes at the most
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_Target_5XX_Count
+      Dimensions: [{Name: LoadBalancer, Value: !Ref LoadBalancer}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 10
+      TreatMissingData: notBreaching
+  BalancerFails:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-balancer-fails
+      AlarmDescription: 云端 5 分钟里有 10 次以上请求没有到达服务
+      Namespace: AWS/ApplicationELB
+      MetricName: HTTPCode_ELB_5XX_Count
+      Dimensions: [{Name: LoadBalancer, Value: !Ref LoadBalancer}]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 10
+      TreatMissingData: notBreaching
+  Memory:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-memory
+      AlarmDescription: 云端容器的内存用到 85% 以上，已经 15 分钟
+      Namespace: AWS/ECS
+      MetricName: MemoryUtilization
+      Dimensions: [{Name: ClusterName, Value: !Ref Cluster}, {Name: ServiceName, Value: !Ref Service}]
+      Statistic: Average
+      Period: 300
+      EvaluationPeriods: 3
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 85
+      TreatMissingData: notBreaching
+  CertificateEnds:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-certificate
+      AlarmDescription: 云端的证书 20 天内到期，没有自动续上
+      Namespace: AWS/CertificateManager
+      MetricName: DaysToExpiry
+      Dimensions: [{Name: CertificateArn, Value: !Ref Certificate}]
+      Statistic: Minimum
+      Period: 86400
+      EvaluationPeriods: 1
+      ComparisonOperator: LessThanThreshold
+      Threshold: 20
+      TreatMissingData: notBreaching
+  Faults:
+    Type: AWS::Logs::MetricFilter
+    Properties:
+      LogGroupName: !Ref LogGroup
+      FilterPattern: '?Traceback ?"clock:"'
+      MetricTransformations: [{MetricNamespace: musagetes, MetricName: Faults, MetricValue: "1", DefaultValue: 0}]
+  LogFaults:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: musagetes-log-faults
+      AlarmDescription: 云端日志 15 分钟里有 3 次以上程序出错
+      Namespace: musagetes
+      MetricName: Faults
+      Statistic: Sum
+      Period: 900
+      EvaluationPeriods: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      Threshold: 3
+      TreatMissingData: notBreaching
+
+  # AWS alone, and of this account only what is marked: somebody else's work runs here too. The mark counts once `project` is switched on in the billing.
+  # Credits are left out of the sum: with them it would stay at nothing until the day they are used up.
+  Spent:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: musagetes
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: {Amount: !Ref Budget, Unit: USD}
+        CostFilters: {TagKeyValue: ["user:project$musagetes"]}
+        CostTypes: {IncludeCredit: false, IncludeRefund: false}
+      NotificationsWithSubscribers:
+        - Notification: {NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100, ThresholdType: PERCENTAGE}
+          Subscribers: [{SubscriptionType: EMAIL, Address: !Ref Mail}]
+
+  # What the monitor may do for good: look at alarms, costs and the log. It cannot open the bucket, and it changes nothing.
+  Watch:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-watch
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {AWS: !Ref WatchedBy}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: look
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: ["cloudwatch:DescribeAlarms", "budgets:ViewBudget"], Resource: "*"}
+              - {Effect: Allow, Action: "logs:FilterLogEvents", Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:*"}
+
+  # ---------- back to a dump: cloud/restore.py, started by restore.sh ----------
+  RestoreStart:                                  # ECS itself, before the task runs: the only one here that reads the administrator's password
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-restore-start
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: start
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: "ecr:GetAuthorizationToken", Resource: "*"}
+              - {Effect: Allow, Action: ["ecr:BatchCheckLayerAvailability", "ecr:BatchGetImage", "ecr:GetDownloadUrlForLayer"], Resource: !Sub "arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/musagetes"}
+              - {Effect: Allow, Action: ["logs:CreateLogStream", "logs:PutLogEvents"], Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:*"}
+              - {Effect: Allow, Action: "kms:Decrypt", Resource: "*", Condition: {StringEquals: {"kms:ViaService": !Sub "ssm.${AWS::Region}.amazonaws.com"}}}
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/*"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password"
+                  - !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/settings"
+  RestoreRun:                                    # reads every version, writes only to bring a file back and to save what was in use. No nightly dump, and it cannot delete
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-restore-run
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {Service: ecs-tasks.amazonaws.com}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: files
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: ["s3:ListBucket", "s3:ListBucketVersions"], Resource: !Sub "arn:${AWS::Partition}:s3:::${Bucket}"}
+              - {Effect: Allow, Action: ["s3:GetObject", "s3:GetObjectVersion"], Resource: !Sub "arn:${AWS::Partition}:s3:::${Bucket}/*"}
+              - Effect: Allow
+                Action: s3:PutObject
+                Resource: [!Sub "arn:${AWS::Partition}:s3:::${Bucket}/report/*", !Sub "arn:${AWS::Partition}:s3:::${Bucket}/sound/*", !Sub "arn:${AWS::Partition}:s3:::${Bucket}/backup/before/*"]
+  RestoreTask:
+    Type: AWS::ECS::TaskDefinition
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      Family: musagetes-restore
+      RequiresCompatibilities: [FARGATE]
+      RuntimePlatform: {CpuArchitecture: ARM64, OperatingSystemFamily: LINUX}
+      NetworkMode: awsvpc
+      Cpu: 512
+      Memory: 1024
+      ExecutionRoleArn: !GetAtt RestoreStart.Arn
+      TaskRoleArn: !GetAtt RestoreRun.Arn
+      ContainerDefinitions:
+        - Name: restore
+          Image: !Ref Image
+          EntryPoint: [/app/.venv/bin/python, /app/cloud/restore.py]
+          Command: [list]
+          Essential: true
+          LinuxParameters: {InitProcessEnabled: true}
+          Environment: [{Name: MUSAGETES_STATE, Value: /tmp/state}]
+          Secrets:
+            - {Name: MUSAGETES_SETTINGS, ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/settings"}
+            - {Name: MUSAGETES_DATABASE, ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/database"}
+            - {Name: MUSAGETES_ADMIN, ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/admin"}
+            - {Name: MUSAGETES_ADMIN_PASSWORD, ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/setup/admin-password"}
+            - {Name: MUSAGETES_BACKUP_PASSWORD, ValueFrom: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/musagetes/backup-password"}
+          LogConfiguration: {LogDriver: awslogs, Options: {awslogs-group: !Ref LogGroup, awslogs-region: !Ref "AWS::Region", awslogs-stream-prefix: restore}}
+  Restore:                                       # whoever asks for it. It chooses what runs with the two roles above, so whoever has it can read and change everything of everybody, like the role musagetes-release
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: musagetes-restore
+      MaxSessionDuration: 3600
+      PermissionsBoundary: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/musagetes-limit"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{Effect: Allow, Principal: {AWS: !Ref WatchedBy}, Action: "sts:AssumeRole"}]
+      Policies:
+        - PolicyName: restore
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - {Effect: Allow, Action: ["ecs:RegisterTaskDefinition", "ecs:DescribeTaskDefinition"], Resource: "*", Condition: {StringEquals: {"aws:RequestedRegion": !Ref "AWS::Region"}}}
+              - {Effect: Allow, Action: "ecs:RunTask", Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/musagetes-restore:*", Condition: {ArnEquals: {"ecs:cluster": !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${Cluster}"}}}
+              - {Effect: Allow, Action: "ecs:ListTasks", Resource: "*", Condition: {ArnEquals: {"ecs:cluster": !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:cluster/${Cluster}"}}}
+              - {Effect: Allow, Action: "ecs:DescribeTasks", Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${Cluster}/*"}
+              - {Effect: Allow, Action: "ecs:TagResource", Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${Cluster}/*", Condition: {StringEquals: {"ecs:CreateAction": RunTask}}}
+              - {Effect: Allow, Action: "ecs:StopTask", Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:task/${Cluster}/*", Condition: {StringEquals: {"aws:ResourceTag/Name": musagetes-restore}}}          # an address does not say what kind of task it is, its name does
+              - {Effect: Allow, Action: ["ecs:UpdateService", "ecs:DescribeServices"], Resource: !Sub "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${Cluster}/${Service}"}
+              - {Effect: Allow, Action: "iam:PassRole", Resource: [!GetAtt RestoreStart.Arn, !GetAtt RestoreRun.Arn], Condition: {StringEquals: {"iam:PassedToService": ecs-tasks.amazonaws.com}}}
+              - {Effect: Allow, Action: "logs:GetLogEvents", Resource: !Sub "arn:${AWS::Partition}:logs:${AWS::Region}:${AWS::AccountId}:log-group:${LogGroup}:*"}
+
+Outputs:
+  WatchRole: {Value: !GetAtt Watch.Arn}
+  RestoreRole: {Value: !GetAtt Restore.Arn}

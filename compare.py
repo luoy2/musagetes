@@ -34,20 +34,28 @@ def rules_(rev):
     from psycopg.rows import tuple_row
     with tempfile.TemporaryDirectory() as t, psycopg.connect(f"host={Path.home()}/.local/state/musagetes/pg dbname=musagetes", options="-c default_transaction_read_only=on", row_factory=tuple_row) as c:
         old = load(tree(rev, t)); all_ = c.execute("select heard, looks from musagetes.recording where jsonb_array_length(heard) > 0").fetchall()
-    n = [0, 0, 0]; lost = 0
+    n = [0] * 5; lost = 0; chinese = lambda t: bool(re.search("[\u3400-\u9fff]", t)); plain = lambda us: [{k: v for k, v in u.items() if k != "exact"} for u in us]                       # whether its seconds are certain is no other cut
     for heard, looks in all_:
-        a, b = ([(r["quote"], r["target"]) for r in m.said_rows(heard, looks or {})] for m in (old, rules)); n[1] += len(b); n[2] += len(set(a) ^ set(b)); lost += "".join(q for q, _ in b).split() != "".join(q for q, _ in a).split()
-        for u in heard: n[0] += old.sentences({k: u[k] for k in ("start", "end", "text")}) != rules.sentences({k: u[k] for k in ("start", "end", "text")})
-    print(f"对照：{len(all_)} 段录音 {n[1]} 行。断句不同 {n[0]} 句，归到别处或分法不同 {n[2]} 行。"); return [f"{lost} 段录音里的话变了：旧规则和新规则给出的字不一样。"] if lost else []
+        a, b = ([(r["quote"], r["target"]) for r in m.said_rows(heard, looks or {})] for m in (old, rules)); n[1] += len(b); other = set(a) ^ set(b); n[2] += len(other); n[4] += sum(chinese(q) for q, _ in other); lost += "".join("".join(q for q, _ in b).split()) != "".join("".join(q for q, _ in a).split())
+        for u in heard: other = plain(old.sentences({k: u[k] for k in ("start", "end", "text")})) != plain(rules.sentences({k: u[k] for k in ("start", "end", "text")})); n[0] += other; n[3] += other and chinese(u["text"])
+    print(f"对照：{len(all_)} 段录音 {n[1]} 行。断句不同 {n[0]} 句，其中有汉字的 {n[3]} 句；归到别处或分法不同 {n[2]} 行，其中有汉字的 {n[4]} 行。"); return [f"{lost} 段录音里的话变了：旧规则和新规则给出的字不一样。"] if lost else []
+MEANT = (('self.only(1, a["quote"]); self.only(5, b["quote"]); self.assertNotIn("quote", c)', 'self.assertNotIn("quote", a); self.only(5, b["quote"]); self.assertNotIn("quote", c)'),
+         ('self.see(f"让 {name} 往你的 Musagetes 里放东西？", "main"); self.press("同意")', 'self.see(f"允许 {name} 连接？", "main"); self.press("允许")'),
+         ('self.tap("take:skill"); self.assertIn(self.site.at + "/skill.md", self.copied()[0]); self.tap("take:mcp")', 'self.tap("take:mcp")'),
+         ('p.goto(self.api_at + "/connections"); self.press("添加手机或浏览器"); code = p.locator(".code").inner_text(); two = other()', 'two = other()'),
+         ('two.get_by_label("登录码").fill(code.lower()); self.press("进入", two)', 'self.press("用 Google 登录或注册", two); two.wait_for_url(self.google.at + "/go**"); self.press("anna", two)'))             # what an earlier version asked of a letter, or of a page of the service, and what neither has any more, on purpose. 2026-12-25: a corrected row goes without the words it was made from. 2026-12-26: the consent page has other words, a second phone signs in with Google, and the first agent takes the address alone
 def pages(rev):
-    """The chains as that version had them, with its page and tools, on the program as it is now."""
+    """The chains as that version had them, with its page and tools, on the program as it is now. Only what stands in MEANT is not asked of it."""
     with tempfile.TemporaryDirectory() as t:
         d = tree(rev, t)
         if not (d / "test_chains.py").exists(): print(f"对照：{rev} 还没有业务链测试，旧页面配新服务这次比不了。"); return []
         for x in ("backend", "plugin"): shutil.rmtree(d / x); shutil.copytree(HERE / x, d / x, ignore=shutil.ignore_patterns("node_modules"))
-        for x in [*HERE.glob("*.py"), HERE / "musagetes", HERE / "capabilities.toml"]:
+        for x in [*HERE.glob("*.py"), HERE / "musagetes", HERE / "capabilities.toml", HERE / "words.js"]:            # words.js: the service says its own words by it
             if not x.name.startswith(("test_", "compare")): shutil.copy2(x, d / x.name)
         f = d / "app.html"; f.write_text(re.sub("__(KEY|OPEN)__", lambda m: FILLED[m[1]], f.read_text()))
+        f = d / "test_chains.py"; was = f.read_text()
+        for a, b in MEANT: was = was.replace(a, b)
+        f.write_text(was)
         (d / ".venv").symlink_to((HERE / ".venv").resolve()); names = re.findall(r"^class (\w+)|^    def (test_\w+)", (d / "test_chains.py").read_text(), re.M); c, all_ = "", []
         for k, n in names: c = k or c; all_ += [f"test_chains.{c}.{n}"] if n else []
         one = lambda n: (n, subprocess.run([d / ".venv/bin/python", "-W", "ignore", "-m", "unittest", n], cwd=d, env={**os.environ, "MUSAGETES_BROWSER": "chromium"}, capture_output=True, text=True))

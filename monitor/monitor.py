@@ -20,6 +20,8 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+import cloud
+
 HERE = Path(__file__).resolve().parent
 HOST = Path.home() / ".config/musagetes/monitor.json"
 NOBODY = "/agent/file/none/none?session=none"
@@ -69,16 +71,15 @@ def as_json(body):
 def service(host, limits, get=fetch):
     """({key: reason}, kind). kind: "database" for the program that has /health, "files" for the one before it, None without an answer."""
     status, body = get(host["local"] + "/health", limits["timeout_s"])
-    said, bad = as_json(body), {}
-    if status in (200, 503) and isinstance(said, dict) and ("ok" in said or "overdue" in said):
+    late, bad = cloud.late(status, body), {}
+    if late is not None:
         kind = "database"
-        for what in said.get("overdue") or []:
-            bad[f"overdue:{what}"] = {"tick": "每分钟的定时工作超过 10 分钟没跑", "backup": "超过 26 小时没有成功备份"}.get(what, f"{what} 过期")
+        bad |= {f"overdue:{what}": reason for what, reason in late.items()}
     elif status == 403:  # the older program refuses every stranger, which is an answer
         kind = "files"
     else:
         reason = f"连不上（{body}）" if status is None else f"/health 返回 HTTP {status}"
-        return {"service": reason}, None
+        return {"service": reason, "entry": None, "token": None, "overdue:": None}, None
     # The way the phone comes in. /api/home puts the whole first screen together, so one unreadable file shows here.
     path = "/manifest.webmanifest" if kind == "database" else "/api/home"
     status, body = get(host["public"] + path, limits["timeout_s"])
@@ -140,7 +141,7 @@ def token(host, limits, get=fetch):
     if not mine:
         return {"token": "computer.json 不在或没有令牌，这台电脑的会话连不上服务"}
     status, _ = get(host["local"] + NOBODY, limits["timeout_s"], mine)
-    return {"token": "服务不认这台电脑的令牌，机主的回答到不了任何会话"} if status == 401 else {}
+    return {"token": "服务不认这台电脑的令牌，机主的回答到不了任何会话"} if status == 401 else {} if status == 400 else {"token": None}
 
 
 def minutes(seconds):
@@ -153,48 +154,101 @@ def disk(data, limits, usage=shutil.disk_usage):
     return ({"disk": f"磁盘只剩 {free:.1f} GiB"} if free < limits["disk_min_gib"] else {}), round(free, 1)
 
 
+def segments():
+    """(taken, how many there are) of the shared memory of this Mac. Every running Postgres takes one, and one that was cut off
+    leaves it behind. When none is left, no Postgres can start, the one in use neither."""
+    said = [subprocess.run(c, capture_output=True, text=True, timeout=10, check=True).stdout for c in (["/usr/bin/ipcs", "-m"], ["/usr/sbin/sysctl", "-n", "kern.sysv.shmmni"])]
+    if "Shared Memory:" not in said[0]:
+        raise ValueError("no list")
+    return sum(line.startswith("m ") for line in said[0].splitlines()), int(said[1])
+
+
+def memory(limits):
+    taken, most = segments()
+    return {"memory": f"共享内存 {most} 份用了 {taken} 份，占满后数据库重启会起不来"} if most - taken <= limits["segments_min_free"] else {}
+
+
 def copies(host, limits, now):
     """backup.py makes them. The name of a copy is the time it was finished."""
     if not host.get("backup"):
         return {}
-    folder = Path(host["backup"]).expanduser()                       # after the switch to the database they are in `hourly`
-    names = sorted(p.name for d in (folder, folder / "hourly") for p in d.glob("[0-9]*Z"))
-    if not names:
+    names, folder = [], Path(host["backup"]).expanduser()
+    for d in (folder, folder / "hourly"):                             # after the switch to the database they are in `hourly`
+        try:
+            names += os.listdir(d)
+        except FileNotFoundError:
+            pass
+    times = []
+    for n in names:
+        try:
+            times.append(datetime.strptime(n, "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp())
+        except ValueError:                                            # something else lies there too
+            pass
+    if not times:
         return {"copies": "一份备份也没有"}
-    age = now - datetime.strptime(names[-1], "%Y%m%dT%H%M%SZ").replace(tzinfo=timezone.utc).timestamp()
+    age = now - max(times)
     return {"copies": f"最近一份备份是{minutes(age)}前的"} if age > limits["copy_age_min"] * 60 else {}
+
+
+def nightly(data):
+    """clock.py leaves this file when the nightly backup would have lost much at once, and lost nothing."""
+    try:
+        gone, had = (data / "backup.stopped").read_text().split()
+    except FileNotFoundError:
+        return {}
+    return {"nightly": f"夜间备份里 {had} 个文件有 {gone} 个该删，太多，一个都没删。看过没问题再放行，办法见 docs/self-hosting.md"}
 
 
 # ---------- one round ----------
 
-def look(host, limits, before, now, get=fetch, usage=shutil.disk_usage):
-    """({key: reason}, kind). Reads, and changes nothing."""
-    data = Path(host["data"]).expanduser()
+# Every look says for each of its keys: a reason, nothing, or None. None: it could not be read, so nothing is known about it; a key that ends in ":" or "-" stands for all that begin so.
+
+def known(key, check, *a):
+    """What cannot be read is unknown, whatever the cause, and hides nothing else."""
+    try:
+        return check(*a)
+    except Exception:
+        return {key: None}
+
+
+def reach(host, limits, get=fetch):
+    """({key: reason or None}, kind) of the service."""
     bad, kind = service(host, limits, get)
-    full, _ = disk(data, limits, usage)
-    bad |= full
-    if (kind or before) != "database":  # after the switch the old folder stands still and would only raise old letters
-        bad |= dict(files(data, limits, now))
-    if kind == "database":
-        bad |= token(host, limits, get)
-    bad |= copies(host, limits, now)
-    return bad, kind
+    return bad | (known("token", token, host, limits, get) if kind == "database" else {}), kind
 
 
-def step(entries, bad, now, need, remind_hours):
-    """Moves every finding on by one round. Returns [(event, key, reason, since)]; event is alert, remind or recover."""
+def here(host, limits, kind, now, usage=shutil.disk_usage):
+    """({key: reason or None}, free GiB) of this Mac."""
+    data, free = Path(host["data"]).expanduser(), None
+
+    def room():
+        nonlocal free
+        bad, free = disk(data, limits, usage)
+        return bad
+    bad = known("disk", room) | known("memory", memory, limits) | known("copies", copies, host, limits, now) | known("nightly", nightly, data)
+    # after the switch the old folder stands still and would only raise old letters
+    return bad | (dict(files(data, limits, now)) if kind != "database" else {}), free
+
+
+def split(found):
+    """What is wrong, and what could not be read: silence is neither a fault nor a recovery."""
+    return {k: v for k, v in found.items() if v is not None}, tuple(sorted(k for k, v in found.items() if v is None))
+
+
+def step(entries, bad, now, need, remind_hours, unread=()):
+    """Moves every finding on by one round; what is unread stays as it was, and that round does not count. Returns [(event, key, reason, since)]; event is alert, remind or recover."""
     events, at = [], now.isoformat(timespec="seconds")
     for key, reason in bad.items():
         e = entries.setdefault(key, {"since": at, "runs": 0})
         e.update(runs=e["runs"] + 1, reason=reason)
         told = e.get("told")
-        # A refused token does not mend itself, and it was looked at twice in this round: it is told at once.
+        # Told at once: a refused token does not mend itself, and it was looked at twice in this round; an alarm in the cloud has counted for minutes before it is on.
         # A single letter or recording is named once; only what is broken as a whole is repeated.
         again = ":" not in key or key.startswith("overdue:")
-        if not told and (e["runs"] >= need or key == "token") or told and again and now - datetime.fromisoformat(told) >= timedelta(hours=remind_hours):
+        if not told and (e["runs"] >= need or key == "token" or key.startswith("alarm-")) or told and again and now - datetime.fromisoformat(told) >= timedelta(hours=remind_hours):
             e["told"] = at
             events.append(("remind" if told else "alert", key, reason, e["since"]))
-    for key in [k for k in entries if k not in bad]:
+    for key in [k for k in entries if k not in bad and not any(k == u or u[-1] in ":-" and k.startswith(u) for u in unread)]:
         e = entries.pop(key)
         if e.get("told"):
             events.append(("recover", key, e["reason"], e["since"]))
@@ -216,7 +270,7 @@ def compose(events):
         lines.append(f"• 另有 {len(broken) - 12} 项，见 state.json")
     if broken and fixed:
         lines.append("同时恢复：")
-    lines += [f"• 已恢复：{reason}（{clock(since)} 起）" for _, _, reason, since in fixed[:12]]
+    lines += [f"• 已恢复：{reason}（{clock(since)} 起）" for _, _, reason, since in fixed]          # all: nobody says it again
     return "\n".join(lines + ["只读监控自动发出，没有动过线上。"])
 
 
@@ -264,23 +318,26 @@ def tell(state, path, body, host, send):
 def round_(host, limits, folder, send=deliver, get=fetch, usage=shutil.disk_usage, sleep=time.sleep, now=None):
     now = now or datetime.now().astimezone()
     state = load(folder / "state.json", {})
-    bad, kind = look(host, limits, state.get("kind"), now.timestamp(), get, usage)
+    bad, kind = reach(host, limits, get)
     if {"service", "entry", "token"} & set(bad):  # one lost request is not an outage
         sleep(limits["retry_after_s"])
-        bad, kind = look(host, limits, state.get("kind"), now.timestamp(), get, usage)
+        bad, kind = reach(host, limits, get)
     kind = kind or state.get("kind")
+    mac, free = here(host, limits, kind, now.timestamp(), usage)
     entries = state.setdefault("findings", {})
     if kind == "database" != state.get("kind"):  # what was known about the old folder says nothing about the database
         for key in [k for k in entries if k.startswith(("letter:", "held:", "recording:", "unreadable:", "copies"))]:
             del entries[key]
     state["kind"] = kind
-    if "service" in bad:  # nothing was learned about these, so they are not over
-        bad |= {k: e["reason"] for k, e in entries.items() if k in ("entry", "token") or k.startswith("overdue:")}
-    body = compose(step(entries, bad, now, limits["fail_runs"], limits["remind_hours"]))
+    far, words = cloud.look(host, limits, state, now, get)
+    bad, unread = split(bad | mac | far)
+    body = compose(step(entries, bad, now, limits["fail_runs"], limits["remind_hours"], unread))
+    for said in words:
+        state.setdefault("outbox", []).append({"requestId": f"musagetes-cloud-{uuid.uuid4()}", "body": said})
     due = weekly(state, host, limits, now.astimezone())
     errors = tell(state, folder / "state.json", body, host, send)
-    row = {"at": now.isoformat(timespec="seconds"), "kind": kind, "free_gib": disk(Path(host["data"]).expanduser(), limits, usage)[1],
-           "bad": bad, "told": bool(body), **({"weekly": True} if due else {}), **({"send_errors": errors} if errors else {})}
+    row = {"at": now.isoformat(timespec="seconds"), "kind": kind, "free_gib": free,
+           "bad": bad, **({"unread": unread} if unread else {}), "told": bool(body), **({"weekly": True} if due else {}), **({"send_errors": errors} if errors else {})}
     with open(folder / f"runs-{now:%Y%m}.jsonl", "a", encoding="utf-8") as log:
         log.write(json.dumps(row, ensure_ascii=False) + "\n")
     return row
@@ -297,8 +354,12 @@ def main(argv=None):
         sys.exit(f"no {args.host}: copy host.example.json there and fill it in")
     folder = Path(host["state"]).expanduser()
     if args.dry_run:
-        bad, kind = look(host, limits, load(folder / "state.json", {}).get("kind"), time.time())
-        print(json.dumps({"kind": kind, "free_gib": disk(Path(host["data"]).expanduser(), limits)[1], "bad": bad}, ensure_ascii=False, indent=1))
+        state = load(folder / "state.json", {})
+        bad, kind = reach(host, limits)
+        mac, free = here(host, limits, kind or state.get("kind"), time.time())
+        far, words = cloud.look(host, limits, state, datetime.now().astimezone(), fetch)
+        bad, unread = split(bad | mac | far)
+        print(json.dumps({"kind": kind, "free_gib": free, "bad": bad, **({"unread": unread} if unread else {}), **({"cost": state["cost"]} if state.get("cost") else {}), **({"words": words} if words else {})}, ensure_ascii=False, indent=1))
         return 0
     folder.mkdir(parents=True, exist_ok=True)
     with open(folder / ".lock", "w") as lock:

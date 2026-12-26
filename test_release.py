@@ -9,7 +9,7 @@ class Release(unittest.TestCase):
         l = importlib.machinery.SourceFileLoader("release_", str(HERE / "release")); s = importlib.util.spec_from_loader("release_", l); self.r = r = importlib.util.module_from_spec(s); l.exec_module(r)
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.t / "origin"], check=True); subprocess.run(["git", "init", "-q", "-b", "main", self.m], check=True)
         for k, v in (("user.name", "t"), ("user.email", "t@example.com")): self.git("config", k, v)
-        self.put(self.m, "web.py", "1"); self.put(self.m, "README.md", "1"); (self.m / "hooks").mkdir(); (self.m / "hooks/pre-push").write_text(f"#!/bin/sh\nMUSAGETES_RELEASE={self.t}/kept exec python3 ./release push\n"); shutil.copy2(HERE / "release", self.m); (self.m / "hooks/pre-push").chmod(0o755); self.git("add", "."); self.git("commit", "-qm", "one")
+        self.put(self.m, "web.py", "1"); self.put(self.m, "README.md", "1"); (self.m / "hooks").mkdir(); shutil.copy2(HERE / "hooks/pre-push", self.m / "hooks"); shutil.copy2(HERE / "release", self.m); e = mock.patch.dict(os.environ, {"MUSAGETES_RELEASE": str(self.t / "kept")}); e.start(); self.addCleanup(e.stop); self.git("add", "."); self.git("commit", "-qm", "one")
         self.git("remote", "add", "origin", str(self.t / "origin")); self.git("push", "-q", "origin", "main"); self.git("config", "core.hooksPath", "hooks"); self.git("worktree", "add", "-qb", "work", str(self.w)); self.began = []; self.asked = {"/health": 200, "/api/nothing-here": 404}; self.count = [0, 5, 5, 5, 5]; self.checks = []
         def run(what, **kw):
             if what[0] == "git": return REAL(what, **kw)
@@ -41,6 +41,30 @@ class Release(unittest.TestCase):
     def test_what_did_not_pass_stays_where_it_is(self):
         self.work(); self.bad = 1; was = self.there(); said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertEqual((self.there(), self.git("rev-parse", "main"), self.began), (was, was, []))
         self.git("merge", "-q", "--no-ff", "-m", "by hand", "work"); r = self.git("push", "origin", "main", ok=False); self.assertNotEqual(r.returncode, 0); self.assertIn("没查过", r.stderr); self.assertEqual(self.there(), was); self.assertEqual(self.git("push", "origin", "work", ok=False).returncode, 0)                           # another branch is nobody's business
+    def private(self):
+        """From now on this is the copy that has private/, with a branch from before it."""
+        self.git("branch", "before"); (self.m / "private").mkdir(); self.put(self.m, "private/repository", "somebody/theirs\n"); self.git("add", "private"); self.git("commit", "-qm", "private"); self.git("branch", "after")
+    def test_what_is_private_goes_to_one_repository_only(self):
+        self.private(); there = lambda: REAL(["git", "for-each-ref", "--format=%(refname:short)"], cwd=self.t / "origin", capture_output=True, text=True).stdout.split()
+        self.git("tag", "-am", "x", "v1", "before"); self.git("rm", "-rq", "private"); self.git("commit", "-qm", "gone"); self.git("branch", "gone"); self.git("checkout", "-q", "after"); self.git("remote", "add", "other", str(self.t / "origin")); self.git("config", f"url.{self.t}/.insteadOf", "https://github.com/somebody/theirs/")
+        for to in ("origin", "other", str(self.t / "origin"), "https://github.com/somebody/theirs/origin"):
+            for what in ("after", "before", "gone", "v1", "after~1:refs/heads/x", "HEAD:refs/heads/x"):
+                with self.subTest(to=to, what=what): r = self.git("push", to, what, ok=False); self.assertNotEqual(r.returncode, 0); self.assertIn("private/", r.stderr); self.assertIn("somebody/theirs", r.stderr)
+        for at in ("gone", "before"):                                           # they stand on a branch that does not have the file, or never had
+            with self.subTest(at): self.git("checkout", "-q", at); r = self.git("push", "origin", at, ok=False); self.assertNotEqual(r.returncode, 0); self.assertIn("没有这个文件", r.stderr)
+        self.assertEqual(there(), ["main"])
+    def test_what_is_private_can_go_home(self):
+        self.private(); sha = self.git("rev-parse", "after"); G = "github.com"
+        def push(url):
+            with mock.patch.object(sys, "stdin", io.StringIO(f"refs/heads/after {sha} refs/heads/after {'0' * 40}\n")): return self.go("push", "origin", url)
+        for url in ("https://github.com/somebody/theirs.git", "https://github.com/Somebody/Theirs/", f"https://x:secret@{G}/somebody/theirs", f"git@{G}:somebody/theirs.git", f"ssh://git@{G}/somebody/theirs.git", f"ssh://git@ssh.{G}:443/somebody/theirs.git"):
+            with self.subTest(url): self.assertEqual(push(url), ("", False))
+        for url in ("https://github.com/somebody/their", "https://github.com/somebody/theirs-open.git", "https://github.com/else/theirs.git", "https://github.com.example.org/somebody/theirs.git", "https://example.org/github.com/somebody/theirs", "http://github.com/somebody/theirs", f"https://x:secret@{G}/somebody/open.git", ""):
+            with self.subTest(url): said, stopped = push(url); self.assertTrue(stopped); self.assertIn("没有推", said); self.assertNotIn("secret", said)
+    def test_a_branch_can_be_deleted_there(self):
+        self.git("push", "-q", "origin", "main:old"); self.private(); self.git("push", "-q", "origin", ":old"); self.assertNotIn("old", self.git("ls-remote", "origin"))
+    def test_the_public_copy_goes_where_it_likes(self):
+        (self.w / "private").mkdir(); self.put(self.w, "private/notes.md", "their own"); self.git("add", "private", at=self.w); self.work(); self.git("push", "-q", "origin", "work", at=self.w); self.assertIn("refs/heads/work", self.git("ls-remote", "origin"))
     def test_a_version_that_does_not_stand_is_taken_back(self):
         for wrong in ("up", "log", "way", "less"):
             with self.subTest(wrong):
@@ -74,6 +98,20 @@ class Release(unittest.TestCase):
             self.assertEqual(self.there(), self.git("rev-parse", "main")); raise subprocess.TimeoutExpired(what, kw["timeout"])          # it is all done by then
         with mock.patch.object(self.r.subprocess, "run", hangs): said, stopped = self.go("work", "x")
         self.assertFalse(stopped); self.assertIn("手动跑", said)
+    def test_a_plugin_that_changed_has_a_higher_number(self):
+        def plugin(at, d, n, text, *kinds):
+            for k in kinds: (at / d / f".{k}-plugin").mkdir(parents=True, exist_ok=True); (at / d / f".{k}-plugin/plugin.json").write_text(f'{{"version": "{n}"}}')
+            (at / d / "SKILL.md").write_text(text); self.git("add", d, at=at); self.git("commit", "-qm", f"{d} {n} {text}", at=at)
+        both = ("claude", "codex"); plugin(self.m, "plugin", "0.9.0", "1", *both); plugin(self.m, "connect", "0.1.0", "1", "claude"); self.git("push", "-q", "--no-verify", "origin", "main"); self.git("merge", "-q", "main", at=self.w)
+        self.work(); self.assertFalse(self.go("work", "nothing of the plugins")[1]); self.git("merge", "-q", "main", at=self.w); n, was = len(self.checks), self.git("rev-parse", "main")
+        for number, kinds, named in (("0.9.0", both, both), ("0.8.9", both, both), ("0.10.0", ("claude",), ("codex",))):
+            with self.subTest(number):
+                plugin(self.w, "plugin", number, "2" + number, *kinds); said, stopped = self.go("work", "x"); self.assertTrue(stopped); self.assertIn("main 现在是 0.9.0", said); self.assertEqual([k for k in both if f"plugin/.{k}-plugin" in said], list(named)); self.assertNotIn("connect/", said)
+        self.assertEqual((len(self.checks), self.git("rev-parse", "main")), (n, was)); plugin(self.w, "plugin", "0.10.0", "3", *both); self.assertFalse(self.go("work", "x")[1])
+        self.git("merge", "-q", "main", at=self.w); plugin(self.w, "connect", "0.1.0", "2", "claude"); self.assertIn("connect/.claude-plugin", self.go("work", "x")[0]); plugin(self.w, "connect", "0.1.1", "2", "claude"); self.assertFalse(self.go("work", "x")[1])
+        # the part for Codex counts by itself: Codex asks its person again after every change in it, so it does not get a new number because of the other
+        plugin(self.m, "connect/codex", "0.1.0", "1", "codex"); self.git("push", "-q", "--no-verify", "origin", "main"); self.git("merge", "-q", "main", at=self.w); plugin(self.w, "connect", "0.1.2", "3", "claude"); self.assertFalse(self.go("work", "x")[1])
+        self.git("merge", "-q", "main", at=self.w); plugin(self.w, "connect/codex", "0.1.0", "2", "codex"); said = self.go("work", "x")[0]; self.assertIn("connect/codex/.codex-plugin", said); self.assertNotIn("connect/.claude-plugin", said)
     def test_it_waits_while_the_person_is_at_it(self):
         self.work(); self.count[0] = 1; said, stopped = self.go("work", "two"); self.assertTrue(stopped); self.assertEqual(self.began, []); self.count[0] = 0; n = len(self.checks); self.assertFalse(self.go("work", "two")[1]); self.assertEqual(len(self.checks), n)          # what was checked is not checked again
     def test_only_what_was_checked_goes_live(self):

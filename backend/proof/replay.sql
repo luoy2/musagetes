@@ -10,6 +10,7 @@ declare a act; was jsonb; is_now jsonb;
 begin
   perform hold_me(); execute q into was using t;
   begin
+    update item set wiped = null where todo_id = t;                             -- or what was deleted for good would refuse to stand again, even for a moment
     delete from item where todo_id = t and source = 'spoken' and id in (select r->>'id' from act, jsonb_array_elements(body->'rows') r where todo_id = t and kind = 'heard');
     update recording set status = 'recording', unsent = false, used = '{}', covered = '{}', work_at = null, sound_by = clock_timestamp() where todo_id = t;
     update item set stands = null, sent = null, letter_id = null, edit = null, seq = 0 where todo_id = t;
@@ -23,4 +24,4 @@ begin
   exception when sqlstate 'MU000' then null; end;
   return was = is_now;
 end $$;
-grant execute on function replay to musagetes_app; grant delete on item to musagetes_app;
+grant execute on function replay to musagetes_app; grant delete, update (wiped) on item to musagetes_app;

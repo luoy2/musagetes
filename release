@@ -18,8 +18,14 @@ def passed(at, rev="HEAD"):
     t = tree(at, rev); known = SEEN.read_text().split()[-30:] if SEEN.exists() else []
     return t in known or any(git(at, "cat-file", "-e", k, ok=False) and all(map(words, git(at, "diff", "--name-only", k, t).splitlines())) for k in reversed(known))
 def tidy(at): return [l for l in git(at, "status", "--porcelain").splitlines() if l != "?? .venv"]
+def number(at, rev, f): return tuple(int(x) for x in json.loads(git(at, "show", f"{rev}:{f}"))["version"].split("."))
+def same_number(at):
+    """The plugins that changed since main and kept their number. Who installed one from GitHub has a copy, and it is renewed only when the number is higher."""
+    changed = {"connect/codex" if f.startswith("connect/codex/") else f.split("/")[0] for f in git(at, "diff", "--name-only", "main...HEAD", "--", "plugin", "connect").splitlines()}          # one of its own: Codex asks again whether to trust it when any file in its folder changed
+    return [f for d in sorted(changed) for f in git(at, "ls-files", f"{d}/.*-plugin/plugin.json").splitlines() if git(at, "ls-tree", "main", "--", f) and number(at, "HEAD", f) <= number(at, "main", f)]
 def check(at):
     if tidy(at): stop("还有没提交的改动，查了也不算数。")
+    if old := same_number(at): stop(f"插件改了，版本号没升：{'、'.join(old)}。把 version 升到比 main 高（main 现在是 {'.'.join(map(str, number(at, 'main', old[0])))}），提交后再查。不升的话，从 GitHub 装的人收不到新的。")
     if passed(at): print("上线：这一版查过了。"); return
     t = tree(at); py = str(at / ".venv/bin/python")
     for what in (["python3", "capabilities.py", "--release"], ["python3", "capabilities.py", "history", "main"], [py, "compare.py", "rules", "main"], ["./check.sh"], [py, "compare.py", "pages", "main"]):
@@ -97,11 +103,20 @@ def post(a):
         keep(looked=git(m, "rev-parse", "main"), report=str(Path(a[1]).resolve()), off=0)
     elif a: sys.exit(__doc__)
     after(m)
+def leaves(url):
+    """A copy that has private/repository anywhere in its history goes to the one repository named there, whatever is pushed: an old branch from before private/ says as much. The public copy never had that file, and goes where it likes."""
+    f = "private/repository"
+    if not git(HERE, "rev-list", "-1", "--full-history", "--all", "HEAD", "--", f): return
+    home = (HERE / f).read_text().strip() if (HERE / f).is_file() else ""
+    if home and re.fullmatch(rf"(?:(?:https|ssh)://)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?::\d+)?[:/]{re.escape(home)}(?:\.git)?/?", url, re.I): return
+    stop(f"没有推。这份仓库的历史里有 private/，只能推到 {home or f + ' 写的那个仓库，而这里没有这个文件'}，不能推到 {re.sub('//[^/@]+@', '//', url)}。公开的那份用 private/publish.py 另外导出。")
 def main(a):
     if a == ["check"]: check(HERE)
     elif a[:1] == ["post"]: post(a[1:])
     elif a[:1] == ["push"]:                                                     # asked by the hook: git tells it what is to go where
-        for l in sys.stdin.read().splitlines():
+        new = [l for l in sys.stdin.read().splitlines() if set(l.split()[1]) != {"0"}]                # a branch that is deleted there takes nothing along
+        if new: leaves(a[2] if len(a) > 2 else "")
+        for l in new:
             mine, sha, theirs, _ = l.split()
             if theirs == "refs/heads/main" and not passed(HERE, sha): stop("main 上这一版没查过，不推。用 ./release 上线。")
     elif len(a) == 2 and not a[0].startswith("-"): go(*a)

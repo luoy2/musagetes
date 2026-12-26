@@ -1,12 +1,14 @@
 """python3 -m unittest discover -s monitor -p 'test_*.py'. Needs no network and touches no live data."""
 import json
+import subprocess
 import sys
 import tempfile
 import time
 import unittest
 from collections import namedtuple
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 import monitor
 
@@ -31,6 +33,11 @@ class Round(unittest.TestCase):
         self.host = {"local": "L", "public": "P", "data": str(self.data), "message": {"to": ["x"]}}
         self.answers, self.free, self.sent, self.refuse, self.n = dict(OLD), 50, [], "", 0
         self.asked = []
+        self.taken, self.looked = (2, 32), 0
+        self.real = monitor.segments
+        p = mock.patch.object(monitor, "segments", lambda: self.taken or self.fail("ipcs"))
+        p.start()
+        self.addCleanup(p.stop)
         self.put("computer.json", {"token": "t"})
 
     def put(self, path, value):
@@ -49,9 +56,15 @@ class Round(unittest.TestCase):
             self.sent.append(message)
         return self.refuse
 
+    def usage(self, _):
+        self.looked += 1
+        if self.free is None:
+            raise PermissionError("no")
+        return Usage(self.free * 2**30)
+
     def go(self, times=1):
         for _ in range(times):
-            row = monitor.round_(self.host, LIMITS, self.state, self.send, self.get, lambda _: Usage(self.free * 2**30),
+            row = monitor.round_(self.host, LIMITS, self.state, self.send, self.get, self.usage,
                                  lambda _: None, T0 + timedelta(minutes=5 * self.n))
             self.n += 1
         return row
@@ -137,6 +150,107 @@ class Round(unittest.TestCase):
         self.free = 5
         self.assertIn("5.0 GiB", self.go()["bad"]["disk"])
 
+    def test_shared_memory(self):
+        for self.taken, told in (((25, 32), False), ((26, 32), True), ((32, 32), True)):
+            with self.subTest(self.taken):
+                self.assertEqual("memory" in self.go()["bad"], told)
+        self.assertIn("32 份用了 32 份", self.sent[0]["body"])
+
+    def test_what_cannot_be_read_is_neither_a_fault_nor_over(self):
+        low, silent = (26, 32), None
+        for self.taken in (low, low, silent, low, low, silent, silent):
+            row = self.go()
+        self.assertEqual((len(self.sent), row["unread"]), (1, ("memory",)))
+        self.taken = 25, 32
+        self.go(2)
+        self.assertEqual(len(self.sent), 2)
+        self.assertIn("已恢复：共享内存", self.sent[1]["body"])
+        for self.taken, told in ((low, 2), (silent, 2), (low, 3)):  # two that were read, with silence between them
+            self.go()
+            self.assertEqual(len(self.sent), told)
+
+    def test_every_way_not_to_read_the_shared_memory(self):
+        def done(out):
+            return mock.Mock(stdout=out)
+        for answers in (FileNotFoundError(), PermissionError(), subprocess.CalledProcessError(1, "x"), subprocess.TimeoutExpired("x", 10), [done("Shared Memory:\nm 1\n"), done("many")], [done("Shared Memory:\n"), done("")], [done(""), done("32\n")]):
+            with self.subTest(repr(answers)), mock.patch.object(monitor.subprocess, "run", side_effect=answers):
+                with self.assertRaises((OSError, ValueError, subprocess.SubprocessError)):
+                    self.real()
+        with mock.patch.object(monitor.subprocess, "run", side_effect=[done("Shared Memory:\nm 1\nm 2\n"), done("32\n")]):
+            self.assertEqual(self.real(), (2, 32))
+
+    def test_a_disk_that_cannot_be_read_does_not_end_the_round(self):
+        self.free = 5
+        self.go(2)
+        self.free = None
+        row = self.go(3)
+        self.assertEqual((len(self.sent), row["unread"], row["free_gib"]), (1, ("disk",), None))
+        self.free = 5
+        self.go(2)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_a_broken_file_of_this_computer_hides_nothing_else(self):
+        self.answers, self.free = dict(NEW), 5
+        self.go(2)
+        self.free = 50
+        for n, broken in enumerate(("{", "[]", "null", "\"x\"")):
+            with self.subTest(broken):
+                (self.data / "computer.json").write_text(broken)
+                self.looked = 0
+                row = self.go()
+                self.assertEqual((row["bad"], row["unread"], self.looked), ({}, ("token",), 1))
+        self.assertEqual(len(self.sent), 2)                                     # the disk, and that it has room again
+
+    def test_everything_that_is_over_is_said(self):
+        events = [("recover", str(n), f"number {n}.", T0.isoformat()) for n in range(20)]
+        self.assertTrue(all(f"number {n}." in monitor.compose(events) for n in range(20)))
+
+    def test_copies_that_cannot_be_read(self):
+        folder = self.data / "copies"
+        self.host["backup"] = str(folder)
+        self.assertEqual(set(self.go()["bad"]), {"copies"})                     # there is no folder: no copy
+        folder.mkdir()
+        self.put("copies/notes", {})
+        self.put("copies/9Z", {})
+        self.put("copies/99999999T999999Z", {})
+        self.assertEqual(set(self.go()["bad"]), {"copies"})
+        self.put(f"copies/{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}", {})
+        self.assertEqual(self.go()["bad"], {})
+        folder.chmod(0)
+        self.addCleanup(folder.chmod, 0o700)
+        self.assertEqual(self.go()["unread"], ("copies",))
+
+    def test_a_nightly_backup_that_would_lose_much(self):
+        self.assertEqual(self.go()["bad"], {})
+        (self.data / "backup.stopped").write_text("51 101\n")
+        bad = self.go()["bad"]
+        self.assertEqual(set(bad), {"nightly"})
+        self.assertIn("101 个文件有 51 个该删", bad["nightly"])
+        (self.data / "backup.stopped").write_text("")
+        self.assertEqual(self.go()["unread"], ("nightly",))
+        (self.data / "backup.stopped").unlink()
+        self.assertEqual(self.go()["bad"], {})
+
+    def test_an_answer_that_is_none_ends_nothing(self):
+        self.answers = {**NEW, "/health": (503, b'{"overdue": ["backup"]}')}
+        self.go(2)
+        for self.answers["/health"] in ((503, b'{"overdue": null}'), (200, b"<html>"), (503, b"{}"), (503, b'{"overdue": [null]}')):
+            self.go()
+        self.assertFalse(any("已恢复：超过" in m["body"] for m in self.sent))
+        self.answers = dict(NEW)
+        self.go()
+        self.assertIn("已恢复：超过 26 小时没有成功备份", self.sent[-1]["body"])
+
+    def test_a_token_that_was_refused_is_not_over_when_the_service_says_something_else(self):
+        self.answers = {**NEW, monitor.NOBODY: (401, b"{}")}
+        self.go()
+        for self.answers[monitor.NOBODY] in ((500, b"{}"), (None, "refused"), (404, b"{}")):
+            self.go()
+        self.assertEqual(len(self.sent), 1)
+        self.answers = dict(NEW)
+        self.go()
+        self.assertEqual(len(self.sent), 2)
+
     def test_a_file_it_cannot_read_does_not_hide_the_rest(self):
         self.put("mail/claude-a/1.json", {"id": "1", "state": "told", "at": "yesterday"})
         self.put("sessions/slow/state.json", {"status": "analysing", "started": ago(30)})
@@ -197,7 +311,7 @@ class Round(unittest.TestCase):
         self.assertEqual((self.asked, self.sent), ([], []))
 
     def at(self, day, hour, minute=0):
-        return monitor.round_(self.host, LIMITS, self.state, self.send, self.get, lambda _: Usage(self.free * 2**30), lambda _: None,
+        return monitor.round_(self.host, LIMITS, self.state, self.send, self.get, self.usage, lambda _: None,
                               datetime(2026, 12, day, hour, minute).astimezone())
 
     def test_the_reminder_goes_out_once_on_monday_from_nine_on(self):
@@ -215,7 +329,7 @@ class Round(unittest.TestCase):
         self.host["weekly"] = {"to": ["inbox:one"], "body": "read the paper"}
         self.at(29, 9)
         self.assertEqual(self.sent, [])
-        monitor.round_(self.host, LIMITS, self.state, self.send, self.get, lambda _: Usage(self.free * 2**30), lambda _: None,
+        monitor.round_(self.host, LIMITS, self.state, self.send, self.get, self.usage, lambda _: None,
                        datetime(2027, 1, 4, 17, 0).astimezone())
         self.assertEqual(len(self.sent), 1)
 

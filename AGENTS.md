@@ -48,6 +48,7 @@ Work in a worktree: the main checkout is live, and its pages are read at every r
 `./release post` says what the test after going live has not seen yet, and `./release post off 8h` puts that test off.
 
 - `test_chains.py`: the four chains in both browser engines. A new way in is gone through there, and its content looked at. `test_random.py`: what always has to be true. A case it finds: write it down as a test with a name of its own.
+- `test_agents.py`: the real Claude Code and Codex, set up from nothing by the guide in `site/skill.md`, until the answer is back in the session that asked. It opens them in Rex, with a model that is played; without Rex or one of them the full check does not pass.
 - `compare.py`: the stand-in of `test_app.py` against the service, the rules and the page of the version before against this one.
 - `.venv/bin/python trial.py` starts a copy with made-up work. Open it in a browser and use what you changed, at phone width in both orientations too. If you start a copy with `./musagetes serve` instead, name a `MUSAGETES_STATE`, `MUSAGETES_PORT` **and `MUSAGETES_DATABASE`** of its own, with
   `MUSAGETES_CODEX=/usr/bin/true`.

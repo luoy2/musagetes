@@ -9,9 +9,9 @@ const backend = (() => {
         version = r.headers.get('X-Version') || version
         if (r.ok) return await r.json()
         const why = (await r.json().catch(() => ({}))).error
-        throw Object.assign(new Error(r.status === 409 ? '这一条已经寄走了，在列表里点开它再改' : r.status === 404 ? '这一项已经不在了' : r.status === 403 ? '这台设备没有权限' : r.status === 401 ? '登录过期了，重新打开这一页' : r.status === 429 && why ? why : '出错了：' + (why || r.status)), { final: r.status < 500, status: r.status })
+        throw Object.assign(fault(r.status === 409 ? say`这一条已经寄走了，在列表里点开它再改` : r.status === 404 ? say`这一项已经不在了` : r.status === 403 ? say`这台设备没有权限` : r.status === 401 ? say`登录过期了，重新打开这一页` : (r.status === 429 || r.status === 410) && why ? why : say`出错了：${why || r.status}`), { final: r.status < 500, status: r.status })
       } catch (e) {
-        const err = e.final !== undefined ? e : new Error(navigator.onLine === false ? '没有网络' : location.hostname.endsWith('.ts.net') ? '连不上，Tailscale 开了吗？' : '连不上，过一会再试')
+        const err = e.final !== undefined ? e : fault(navigator.onLine === false ? say`没有网络` : location.hostname.endsWith('.ts.net') ? say`连不上，Tailscale 开了吗？` : say`连不上，过一会再试`)
         if (err.final || i >= tries) throw err
         await wait(400 * 2 ** i)
       }
@@ -67,7 +67,7 @@ const backend = (() => {
   const keep = (f, id, { id: block, png, w, h, whole, path, text }, t) => {
     const k = called({ path, text }); if (!f.wanted?.delete(k)) return
     const mine = of(id); clips.delete(id); clips.set(id, mine); if (clips.size > 6) { const [old, all] = clips.entries().next().value; for (const p of [...all.values()].flat()) URL.revokeObjectURL(p.url); clips.delete(old) }
-    const all = mine.get(k) || mine.set(k, []).get(k); if (png instanceof ArrayBuffer && size(png) && w > 0 && h > 0 && (mine.n = (mine.n || 0) + 1) <= 200) all.push({ url: URL.createObjectURL(new Blob([png], { type: 'image/png' })), w: +w, h: +h, whole: !!whole, id: block, t })
+    const all = mine.get(k) || mine.set(k, []).get(k); if (png instanceof ArrayBuffer && size(png) && w > 0 && h > 0 && (mine.n = (mine.n || 0) + 1) <= 200) all.push({ url: URL.createObjectURL(new Blob([png], { type: 'image/png' })), w: +w, h: +h, whole: !!whole, id: block, t, wide: f.clientWidth })
   }
   const told = l => ({ events: l.events, blocks: l.blocks, sections: l.sections, paths: l.paths, seen: [...l.seen], duration: (l.t1 || Date.now()) - l.t0 })
 
@@ -75,13 +75,13 @@ const backend = (() => {
   const TYPES = ['audio/mp4', 'audio/webm;codecs=opus'], CAN = t => MediaRecorder.isTypeSupported(t)
   async function microphone() {
     try { return await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } }) }
-    catch (e) { throw new Error(e.name === 'NotAllowedError' ? '麦克风没打开。到网站设置里允许' : '麦克风用不了') }
+    catch (e) { throw fault(e.name === 'NotAllowedError' ? say`麦克风没打开。到网站设置里允许` : say`麦克风用不了`) }
   }
-  // They begin to speak, and they pause: heard here within a tenth of a second, while the words take one or two. say(true), say(false). at: ms, v: how loud the voice is, asked every 20 ms.
+  // They begin to speak, and they pause: heard here within a tenth of a second, while the words take one or two. tell(true), say(false). at: ms, v: how loud the voice is, asked every 20 ms.
   // The numbers come from 13 real recordings, 402 sentences: 385 were heard. PAUSE is the one of rules.py.
-  const PAUSE = 600, voice = say => { let floor = .001, on = false, last = 0, lately = []
+  const PAUSE = 600, voice = tell => { let floor = .001, on = false, last = 0, lately = []
     return (at, v) => { const loud = v > Math.max(.003, floor * 3); floor += (v - floor) * (v < floor ? .2 : .002); lately = [...lately.slice(-6), loud]; if (loud) last = at
-      if (!on && lately.filter(Boolean).length > 2) say(on = true); else if (on && at - last >= PAUSE) { lately = []; say(on = false) } } }
+      if (!on && lately.filter(Boolean).length > 2) tell(on = true); else if (on && at - last >= PAUSE) { lately = []; tell(on = false) } } }
   // onDeaf(true): the microphone gives nothing at all, not even the noise of a quiet room (11:17 on 2026-12-25: 74 seconds of zeros, and nobody said so).
   function meter(stream, onLevel, onVoice, onDeaf) {
     const ac = new (window.AudioContext || webkitAudioContext)(), an = ac.createAnalyser(), mic = ac.createMediaStreamSource(stream); an.fftSize = 256
@@ -112,6 +112,8 @@ const backend = (() => {
     return { begin(todo) { const row = { id: Date.now().toString(36) + Math.random().toString(36).slice(2), todo, sid: null, n: 0, going: null }, me = on(row, hold(row.id)); me.write(); return me },
       async rest() { const out = []; for (const row of await run('readonly', s => s.getAll()).catch(() => [])) { const free = await hold(row.id); if (free) out.push(on(row, free)) } return out } }
   })()
+  // The service takes no more of this recording. It lies here until the person throws it away, and is not sent again.
+  const late = text => fault(text, { final: true, status: 410 })
   // Pieces leave one after another. What waited meanwhile leaves together, but never more than MOST at once: a weak line has to get a piece through
   // within its time, or the same one would go again and again. A piece whose answer was lost goes again as it was, under the same number.
   const MOST = 64000
@@ -145,20 +147,23 @@ const backend = (() => {
     async questions(id) { return (await call('questions/' + id, undefined, { tries: 2 })).map(plain) },                           // of a questionnaire that was answered, as they were asked
     async save(survey, question, answer) { const [t, q] = cut(question); near = t; await call('save/' + t + '/' + encodeURIComponent(q), apart(question, answer), { tries: 3 }) },
     async report(id) { near = id; logs.set(id, fresh()); return SERVICE + '/report/' + id },
-    async has(id) { const c = new AbortController(), r = await fetch(SERVICE + '/report/' + id, { credentials: 'include', signal: c.signal }).catch(() => null); c.abort(); if (r?.ok || r?.status === 404) return r.ok; throw new Error('报告没取到') },
+    async has(id) { const c = new AbortController(), r = await fetch(SERVICE + '/report/' + id, { credentials: 'include', signal: c.signal }).catch(() => null); c.abort(); if (r?.ok || r?.status === 404) return r.ok; throw fault(say`报告没取到`) },
     clip: (id, x) => { const all = of(id).get(called({ path: x.path, text: x.place })) || []; return all.findLast(p => x.end == null || p.t <= x.end) || all[0] },       // as it looked while they spoke
-    // Draws what is missing from the report itself, on a page as wide as a phone that nobody sees. rows: { path, place }
+    // Draws what is missing from the report itself, on a page that nobody sees, as wide as the one it was drawn on before, else as a phone. rows: { path, place, wide }
     async draw(id, rows) {
-      const left = rows.map(x => ({ path: x.path, text: x.place })).filter((x, i, all) => !of(id).has(called(x)) && all.findIndex(y => called(y) === called(x)) === i); if (!left.length) return false
-      const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1
-      f.style.cssText = `position:fixed;left:0;top:0;border:0;opacity:0;z-index:-1;pointer-events:none;width:${Math.min(innerWidth, 360)}px;height:${innerHeight}px`; f.src = SERVICE + '/report/' + id
-      let n = left.length; const done = new Promise(ok => f.clipped = () => --n || ok()); for (const x of left) asked(f, x); f.onload = () => setTimeout(() => f.contentWindow?.postMessage({ talk: 'clip', of: left, unseen: true }, '*'), 300)
-      document.body.append(f); await Promise.race([done, wait(8000)]); f.remove()
+      const left = rows.map(x => ({ path: x.path, text: x.place, wide: x.wide || Math.min(innerWidth, 360) })).filter((x, i, all) => !of(id).has(called(x)) && all.findIndex(y => called(y) === called(x)) === i); if (!left.length) return false
+      const paint = async (w, of) => {
+        const f = document.createElement('iframe'); f.setAttribute('sandbox', 'allow-scripts'); f.setAttribute('aria-hidden', 'true'); f.tabIndex = -1
+        f.style.cssText = `position:fixed;left:0;top:0;border:0;opacity:0;z-index:-1;pointer-events:none;width:${w}px;height:${innerHeight}px`; f.src = SERVICE + '/report/' + id
+        let n = of.length; const done = new Promise(ok => f.clipped = () => --n || ok()); for (const x of of) asked(f, x); f.onload = () => setTimeout(() => f.contentWindow?.postMessage({ talk: 'clip', of, unseen: true }, '*'), 300)
+        document.body.append(f); await Promise.race([done, wait(8000)]); f.remove()
+      }
+      await Promise.all([...new Set(left.map(x => x.wide))].map(w => paint(w, left.filter(x => x.wide === w))))
       const mine = of(id); clips.set(id, mine); for (const x of left) if (!mine.has(called(x))) mine.set(called(x), [])
       return true
     },
     async file({ id, title }) {
-      const r = await fetch(SERVICE + '/api/file/' + id, { credentials: 'include' }).catch(() => null); if (!r?.ok) throw new Error('报告没取到')
+      const r = await fetch(SERVICE + '/api/file/' + id, { credentials: 'include' }).catch(() => null); if (!r?.ok) throw fault(say`报告没取到`)
       return new File([await r.blob()], title.replace(/[\\/:*?"<>|]/g, ' ') + '.html', { type: 'text/html' })
     },
     async record(id, onLevel, onRows, onDeaf) {
@@ -194,14 +199,15 @@ const backend = (() => {
       return {
         // The microphone closes first, and then another recording can begin. What follows can fail and be called again.
         close() { return shut ||= (async () => { await a.close(); mine.t1 = Date.now(); end(); kept.write({ log: { ...told(mine), mime, notes }, made: a.made() }) })() },
-        async stop() { await this.close(); try { await a.rest(); await tell(4); await call('finish/' + await sid, { pieces: a.count() }, { tries: 4 }) } catch (e) { if (kept.broken) e.message = '手机存不下这段录音，先别关这一页。' + e.message; throw e } kept.gone() },
-        async discard() { a.halt(); end(); kept.gone(); await call('discard/' + await sid, '', { raw: true, tries: 3 }) }
+        async stop() { await this.close(); if (kept.row.late) throw late(kept.row.late); try { await a.rest(); await tell(4); await call('finish/' + await sid, { pieces: a.count() }, { tries: 4 }) } catch (e) { if (e.status === 410) await kept.write({ late: e.message }); else if (kept.broken) Object.assign(e, { told: true, message: say`手机存不下这段录音，先别关这一页。${e.message}` }); throw e } kept.gone() },
+        async discard() { a.halt(); end(); kept.gone(); if (!kept.row.late) await call('discard/' + await sid, '', { raw: true, tries: 3 }) }
       }
     },
     // Recordings that a page from before could not hand over, because it was closed or had no network. They are stopped as any other; the service knows which sound it has.
     async unsent() {
-      return (await shelf.rest()).map(kept => { const { row } = kept; return { id: row.todo, async close() {}, async discard() { kept.gone(); if (row.sid) await call('discard/' + row.sid, '', { raw: true, tries: 3 }) },
+      return (await shelf.rest()).map(kept => { const { row } = kept; return { id: row.todo, async close() {}, async discard() { kept.gone(); if (row.sid && !row.late) await call('discard/' + row.sid, '', { raw: true, tries: 3 }) },
         async stop() {
+          if (row.late) throw late(row.late)
           const put = async some => { if (!row.going) await kept.send(row.n, some.at(-1).k); await call('chunk/' + row.sid + '/audio/' + row.going[0], new Blob(some.map(x => x.b)), { raw: true, tries: 4, time: 60000 }); await kept.sent(row.going[1]) }
           try {
             if (!row.sid) await kept.write({ sid: (await call('start', { report: row.todo }, { tries: 2 })).session })
@@ -209,7 +215,7 @@ const backend = (() => {
             const all = await kept.left(), from = (row.gone ?? 0) + 1, whole = row.made === from - 1 + all.length && all.every((x, i) => x.k === from + i)      // the page ended while they talked, or the phone had no room: the last of it is nowhere, and the letter has to say so
             let some = [], size = 0; for (const x of all) { if (size && size + x.b.byteLength > MOST) { await put(some); some = []; size = 0 } some.push(x); size += x.b.byteLength } if (size) await put(some)
             if (row.log) await call('log/' + row.sid, row.log, { tries: 4 }); await call('finish/' + row.sid, { pieces: row.n + !whole }, { tries: 4 }); if (!whole) backend.onshort?.(row.todo)
-          } catch (e) { if (e.status !== 404) throw e }                                 // the report is gone: nobody waits for it
+          } catch (e) { if (e.status === 410) await kept.write({ late: e.message }); if (e.status !== 404) throw e }                                 // the report is gone: nobody waits for it
           kept.gone()
         } } })
     },
@@ -243,12 +249,13 @@ const backend = (() => {
       if (!('PushManager' in window)) return null
       if (Notification.permission === 'denied') return app ? 'off' : null
       if (Notification.permission !== 'granted') return 'ask'
-      await this.subscribe().catch(() => {}); return null
+      return this.subscribe().then(() => null, () => 'ask')                                // allowed, and yet this device is not known: the bell stays
     },
     async subscribe() {
       if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') return false
       const { key: KEY } = await call('key'), key = Uint8Array.from(atob(KEY.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(KEY.length / 4) * 4, '=')), c => c.charCodeAt(0))
-      const w = await navigator.serviceWorker.ready, s = await w.pushManager.getSubscription() || await w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
+      await navigator.serviceWorker.register('/sw.js')                                     // it may not have come when the page was opened, and `ready` alone waits for it forever
+      const w = await Promise.race([navigator.serviceWorker.ready, wait(10000).then(() => { throw Error('no service worker') })]), s = await w.pushManager.getSubscription() || await w.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key })
       await call('device', s); return true
     }
   }

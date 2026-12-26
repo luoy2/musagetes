@@ -1,5 +1,5 @@
 {
  "name": "musagetes-connect",
- "version": "0.1.0",
- "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal"
+ "version": "0.2.0",
+ "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal. It reminds you once when Musagetes is not connected"
 }

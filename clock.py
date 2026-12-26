@@ -1,5 +1,5 @@
 """What has to happen by itself. The database says what is due; nothing here remembers anything."""
-import os, subprocess, sys, time
+import contextlib, fcntl, os, subprocess, sys, tempfile, time
 from psycopg.conninfo import conninfo_to_dict, make_conninfo
 import capabilities, files, postgres, store, web
 from config import ROOT, config, now
@@ -17,7 +17,7 @@ def second():
     for d in store.due(): safely(one, d)
 def seconds():
     while True: time.sleep(1 if safely(second) else 5)
-def minute(): capabilities.went("timer minute"); store.ticked(); web.tell()
+def minute(): capabilities.went("timer minute"); store.ticked(); safely(store.wipe); web.tell()
 def minutes():
     while True: safely(minute); time.sleep(60)
 def nights():
@@ -29,21 +29,60 @@ def nights():
 def settings():
     try: return config()
     except RuntimeError: return {}
-def tidy(): capabilities.went("timer tidy"); store.purge(settings().get("keep_sound")); store.sweep_files()
+def tidy(): capabilities.went("timer tidy"); store.purge(settings().get("keep_sound")); store.sweep_files(); said()
+def said():
+    if store.limit("speech_minutes_a_day_for_all") is not None: print(now(), "speech today, minutes:", store.spoken(), flush=True)          # the monitor makes the costs of the month from it; nothing about anybody
+@contextlib.contextmanager
+def alone(what):
+    """From the copying to the clearing up nobody else touches the backup, whether by night or by hand. Every process it starts gets the lock too, and holds it when this one is killed."""
+    with open(ROOT / "backup.lock", "a+") as f:
+        try: fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError: f.seek(0); raise RuntimeError(f"the backup is busy: {f.read().strip() or 'somebody'}")
+        f.truncate(0); f.write(f"{what}, process {os.getpid()}, since {now()}"); f.flush(); yield (f.fileno(),)
 def backup(again=False):
     """The database first, then the files, so that every row finds its file. Seven dumps, one for each day of the week."""
     b = settings().get("backup") or {}; t = time.localtime()
     if not b.get("to") or not again and (t.tm_hour < 4 or store.last_backup().timestamp() >= time.mktime((*t[:3], 4, 0, 0, 0, 0, -1))): return
-    capabilities.went("timer backup"); f = ROOT / f"musagetes-{t.tm_wday}.dump"; (ROOT / "files").mkdir(exist_ok=True)          # the first report makes it, and there may be none yet
+    capabilities.went("timer backup")
+    with contextlib.nullcontext(()) if b["to"] == "bucket" else alone("backup") as lock: copy(b, t, lock)
+def copy(b, t, lock):
+    f = ROOT / f"musagetes-{t.tm_wday}.dump"; (ROOT / "files").mkdir(exist_ok=True)          # the first report makes it, and there may be none yet
     d = conninfo_to_dict(b.get("database") or postgres.owner(store.dsn())); key = d.pop("password", None) or b.get("password_command") and subprocess.run(["bash", "-c", b["password_command"]], capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()      # not as musagetes_app: that one sees no person's rows without their name
     far = b["to"] == "bucket"                                                   # the reports lie there already, and it keeps what is written over. A rented database holds more than ours
     try:
-        r = subprocess.run(["pg_dump", "-Fc", *(["-n", "musagetes"] if far else []), "-f", str(f), "-d", make_conninfo(**d)], capture_output=True, text=True, umask=0o077, env={**os.environ, **({"PGPASSWORD": key} if key else {})})      # the list of processes shows no password
+        began = time.time(); r = subprocess.run(["pg_dump", "-Fc", *(["-n", "musagetes"] if far else []), "-f", str(f), "-d", make_conninfo(**d)], capture_output=True, text=True, pass_fds=lock, umask=0o077, env={**os.environ, **({"PGPASSWORD": key} if key else {})})      # the list of processes shows no password
+        if not r.returncode: os.utime(f, (began, began))                         # what it holds is as old as that
         for cmd in ([str(f)], [str(ROOT / "files")]) if not r.returncode and not far else ():
-            r = subprocess.run(["rsync", "-a", *cmd, b["to"].rstrip("/") + "/"], capture_output=True, text=True)
+            r = subprocess.run(["rsync", "-a", *cmd, b["to"].rstrip("/") + "/"], capture_output=True, text=True, pass_fds=lock)
             if r.returncode: break
         if r.returncode: raise RuntimeError(r.stderr.strip()[-200:])
         if far:
             with open(f, "rb") as d: files.put("backup/" + f.name, d)
     finally: f.unlink(missing_ok=True)
     store.backed_up()
+    if not far: clear(b, lock)
+def forget(anyway=False):
+    with alone("forget") as lock: clear(settings()["backup"], lock, anyway)
+def clear(b, lock, anyway=False):
+    """What the service has deleted goes from the backup as well, thirteen days later, and so do dumps of that age, but never the newest. Only what its table names, and only what is not at the source: a database that is empty or
+    an old one names nothing, and an empty folder says nothing. Every dump that stays still finds its files. Much at once is left alone until a person has looked: then the monitor tells of the file `backup.stopped`, and forget(True) does it."""
+    to = b["to"].rstrip("/"); stopped = ROOT / "backup.stopped"; until = time.time() - 13 * 86400
+    def rsync(*a, **kw):
+        r = subprocess.run(["rsync", *a], capture_output=True, text=True, pass_fds=lock, **kw)
+        if r.returncode: raise RuntimeError(r.stderr.strip()[-200:])
+        return r.stdout
+    def there(where, *a): return {n: time.mktime(time.strptime(f"{day} {at}"[:19], "%Y/%m/%d %H:%M:%S")) for l in rsync("--list-only", *a, where + "/").splitlines() if l[0] == "-" for _, _, day, at, n in [l.split(None, 4)]}
+    def dumps(): return {n: at for n, at in there(to).items() if n.startswith("musagetes-") and n.endswith(".dump")}
+    def away(names, where):                                                     # against an empty folder, so that no file can be copied by it
+        if names:
+            with tempfile.TemporaryDirectory() as empty:
+                for n in names: os.makedirs(os.path.join(empty, os.path.dirname(n)), exist_ok=True)          # else rsync takes the folder for one that vanished
+                rsync("--delete-missing-args", "--files-from=-", empty + "/", where + "/", input="\n".join(sorted(names)) + "\n")
+    d = dumps(); away({n for n, at in d.items() if at < until and at != max(d.values())}, to)          # each is written over after a week; these are from before a long stop
+    until = min([until] + [at - 7200 for at in dumps().values()])               # an hour comes twice in autumn
+    had = there(to + "/files", "-r"); here = {str(p.relative_to(ROOT / "files")) for p in (ROOT / "files").rglob("*") if p.is_file()}
+    known = {k: at for k, at in store.dropped().items() if k in had and had[k] + 60 < at}          # written after that: it was used again, and an old database has come back since
+    gone = {k for k, at in known.items() if at < until} - here
+    if len(gone) > 50 and len(gone) * 2 > len(had) and not anyway: stopped.write_text(f"{len(gone)} {len(had)}\n"); return
+    away(gone, to + "/files"); stopped.unlink(missing_ok=True); strays = len(had.keys() - here - known.keys())
+    if gone or strays: print(now(), f"backup: {len(gone)} files deleted" + (f", {strays} that nobody knows are left alone" if strays else ""), flush=True)

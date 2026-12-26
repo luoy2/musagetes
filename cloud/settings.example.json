@@ -1,0 +1,25 @@
+{
+  "address": "https://api.example.org",
+  "front": "https://app.example.org",
+  "site": "https://example.org",
+  "operator": "<person or company>",
+  "contact": "support@example.org",
+  "sign_in": {
+    "with": "openid",
+    "name": "Google",
+    "issuer": "https://accounts.google.com",
+    "client_id": "<client id>",
+    "client_secret_command": "printenv SIGN_IN_SECRET",
+    "join": "anyone"
+  },
+  "limits": { "speech_minutes": 600, "speech_minutes_a_day_for_all": 600, "reports": 600, "storage_mb": 2000 },
+  "keys": { "seal_command": "printenv SEAL_KEY", "push_command": "printenv PUSH_KEY" },
+  "files": { "bucket": "musagetes-<files>", "region": "us-east-1" },
+  "backup": {
+    "to": "bucket",
+    "database": "host=<pooler> port=5432 dbname=postgres user=musagetes_backup.<project> sslmode=require",
+    "password_command": "printenv BACKUP_PASSWORD"
+  },
+  "keep_sound": "30d",
+  "speech": { "vendor": "grok", "key_command": "printenv SPEECH_KEY" }
+}

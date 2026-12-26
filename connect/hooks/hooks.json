@@ -1,5 +1,6 @@
 {
  "hooks": {
+  "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/start.sh\" claude", "timeout": 5 }] }],
   "UserPromptSubmit": [{ "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/here.sh\" said", "timeout": 5 }] }],
   "PostToolUse": [{ "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/here.sh\" said", "timeout": 5 }] }],
   "PreToolUse": [{ "matcher": "AskUserQuestion", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/here.sh\" ask", "timeout": 5 }] }]

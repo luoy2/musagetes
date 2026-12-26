@@ -29,7 +29,9 @@ class Job:
         return out[0]
     def hear(self):
         """Until the person has stopped and all of it is words. They are in the store, sentence by sentence. Gives the pieces they came from and the sound."""
-        ws = store.state(self.who, self.rid)["heard"]; self.start = ws[-1]["end"] if ws else 0; ear, n, read, sound, kept, tail, closed, cuts = None, 0, [], [], 0, [], 0, {}
+        s = store.state(self.who, self.rid); ws = s["heard"]
+        if ws and s["status"] in ("recording", "stopped") and self.unheard_in_file(s): store.let_go(self.who, self.rid, self.run, None, 0); raise Over               # what was heard then says nothing about it: from the start
+        self.start = ws[-1]["end"] if ws else 0; ear, n, read, sound, kept, tail, closed, cuts = None, 0, [], [], 0, [], 0, {}
         beat = told = time.time(); upto = store.tell_live(self.who, self.rid, self.run, []) if self.todo else 0
         try:
             while True:
@@ -37,7 +39,12 @@ class Job:
                 s = store.state(self.who, self.rid, False)
                 if s["status"] not in ("recording", "stopped"): raise Over
                 while not closed and (r := next((r for r in s["have"] if r[1] > n and (r[0] <= n or s["complete"])), None)):      # a hole is skipped only when nobody waits for it any more
-                    at = max(n, r[0]); n, b = store.sound(self.who, self.rid, at); ear = ear or listen.Ear(self.names, self.start); ear.add(b); read.append([at, n]); sound.append(b)
+                    if (at := max(n, r[0])) > n and not (free := store.over_hole(self.who, self.rid, self.run, n, at)):
+                        if free is None: raise Over
+                        break                                                   # it has just come: look again
+                    n, b = store.sound(self.who, self.rid, at)
+                    if n == at: raise ValueError("a piece is missing")          # thrown away meanwhile
+                    ear = ear or listen.Ear(self.names, self.start); ear.add(b); read.append([at, n]); sound.append(b)
                 if s["complete"] and not closed:
                     if not ear: return read, b""                                # not one piece came
                     ear.close(); closed = time.time()
@@ -57,14 +64,21 @@ class Job:
         s = store.state(self.who, self.rid); ws = [w for w in s["heard"] if w["start"] >= upto]
         rows = rules.said_rows(ws if last else rules.sure(ws, s["looks"]), s["looks"])
         return store.tell_live(self.who, self.rid, self.run, [{"start": r["start"], "end": r["end"], **rules.mark(r)} for r in rows]) if rows else upto
+    def unheard_in_file(self, s):
+        """A program before 007 put away what nobody had understood as well. Which seconds of the file those pieces are, nobody can tell any more."""
+        return any(not within(s["used"], n) for n in range(self.d["filed"]))
     def late(self, s):
         """The seconds of pieces that came after later ones had been listened to."""
+        if self.unheard_in_file(s): return [[0, round(listen.seconds(store.all_sound(self.who, self.rid)[1]) + .1, 2)]]
         if not (new := behind(s["have"], s["used"])): return None
         def upto(n):
             at, parts = 0, []
             for a, b in s["have"]:
                 at = a
-                while at < min(b, n): at, x = store.sound(self.who, self.rid, at, n); parts.append(x)
+                while at < min(b, n):
+                    to, x = store.sound(self.who, self.rid, at, n)
+                    if to == at: raise ValueError("a piece is missing")         # thrown away meanwhile
+                    at = to; parts.append(x)
             return listen.seconds(b"".join(parts))
         runs = [n for n in new if n - 1 not in new]; ends = [n + 1 for n in new if n + 1 not in new]
         return [[max(0, round(upto(a) - .1, 2)), round(upto(b) + .1, 2)] for a, b in zip(runs, ends)]
@@ -76,7 +90,7 @@ class Job:
             else: runs[-1].append(w)
         items = [rules.item("", **r, summary=r["quote"], place=r["target"]) for u in runs for r in rules.said_rows(u, s["looks"])]
         if not items: return []                                                 # silence, or noise: nobody said anything
-        return items + [rules.item("", start=x, end=y, ask=f"{int(x) // 60}:{int(x) % 60:02d} 那句没听清，说的是什么？") for x, y in missed if y - x >= 1.2 and not within(s["covered"], (x + y) / 2)]
+        return items + [rules.item("", start=x, end=y, exact=True, ask=f"{int(x) // 60}:{int(x) % 60:02d} 那句没听清，说的是什么？") for x, y in missed if y - x >= 1.2 and not within(s["covered"], (x + y) / 2)]
     def finish(self, read, sound):
         """The words are complete: rows to check, by rule. A model sums up only when the agent cannot be reached."""
         s = store.state(self.who, self.rid)
@@ -96,8 +110,18 @@ class Job:
         return store.said_all(self.who, self.rid, self.run, read, items, filled)
     def put_away(self):
         """The sound in one file, once nobody waits for the words any more."""
-        have = store.state(self.who, self.rid)["have"]
-        if self.todo and have and have[0][0] == 0 and have[0][1] > self.d["filed"]: self.calmly(store.file_sound, self.who, self.rid, self.run, have[0][1])
+        if self.d["hush"] is not None: return self.hush()
+        s = store.state(self.who, self.rid); n = self.d["filed"]
+        while within(s["have"], n) and within(s["used"], n): n += 1             # what came while the rows were made has been listened to by nobody
+        if self.todo and n > self.d["filed"]: self.calmly(store.file_sound, self.who, self.rid, self.run, n)
+    def hush(self):
+        """Nothing is left of what they deleted: only the seconds of the rows that stay are still to be heard."""
+        n, b = self.calmly(store.all_sound, self.who, self.rid)
+        try: b = self.calmly(listen.silenced, b, store.spans(self.d["hush"]))
+        except listen.Unusable:
+            if store.hush_failed(self.who, self.rid, self.run): log("worker:", self.rid, "could not be made silent three times: all its sound is deleted")
+            return
+        self.calmly(store.hushed, self.who, self.rid, self.run, b, n)
 
 def attempt(work, *a):
     try: return work(*a)

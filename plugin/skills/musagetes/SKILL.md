@@ -14,7 +14,7 @@ description: Put an HTML report or a question on the owner's phone and get the a
   Ask only what you cannot settle yourself. One topic per call. `text` is the question alone, one short sentence that
   ends in a question mark. What it is about, what happens without an answer and what is different from last time go in
   `why`, three sentences at most. A `label` says what will be done, in a few words. The app adds "I need more context"
-  and "其他" by itself.
+  and "Something else" by itself.
 - Then carry on or end your turn. Do not wait or poll: a `[Musagetes]` line arrives when the owner is done.
   Codex shows that line only when its turn ends: there, run `musagetes read` once after each step of a long task.
 - A `[Musagetes]` line with `marks` and no letter id: the owner is talking over your report right now. Take it in, so that

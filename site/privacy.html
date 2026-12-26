@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Privacy: Musagetes</title>
+<meta name="theme-color" content="#ffc931" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#1d1a12" media="(prefers-color-scheme:dark)">
+<link rel="canonical" href="{{SITE}}/privacy">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="preload" href="/figtree-800.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Disp;font-weight:800;font-display:swap;src:url(/figtree-800.woff2) format("woff2")}
+:root{color-scheme:light dark;--floor:#ffc931;--onfloor:#141414;--bg:#fff;--fg:#141414;--line:#dfdedb;--g:clamp(20px,4.6vw,72px)}
+@media(prefers-color-scheme:dark){:root{--floor:#1d1a12;--onfloor:#fbf4e2;--bg:#111110;--fg:#f2f1ee;--line:#35332e}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font:400 17px/1.65 -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+::selection{background:#141414;color:#ffc931}
+a{color:inherit;text-decoration-thickness:1.5px;text-underline-offset:.24em}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+h1,h2,.name{font-family:Disp,"Helvetica Neue",Arial,sans-serif;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+header{background:var(--floor);color:var(--onfloor);padding:14px var(--g) clamp(30px,4vw,56px)}
+.name{display:inline-flex;align-items:center;min-height:44px;font-size:23px;letter-spacing:-.035em;text-decoration:none}
+.in{max-width:780px;margin:0 auto}
+h1{font-size:clamp(34px,4.1vw,60px);line-height:1.18;letter-spacing:-.03em;margin-top:clamp(30px,4vw,56px)}
+main{padding:clamp(8px,1.5vw,20px) var(--g) clamp(64px,8vw,110px)}
+h2{font-size:clamp(23px,2.2vw,29px);line-height:1.25;margin:clamp(38px,4.4vw,56px) 0 12px}
+.who{margin-top:clamp(26px,3vw,40px)}
+p+p{margin-top:12px}
+dl+p{margin-top:18px}
+main a{padding:13px 0;font-weight:500;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:minmax(0,226px) minmax(0,1fr);border-bottom:1px solid var(--line)}
+dt,dd{padding:13px 0;border-top:1px solid var(--line)}
+dt{font-weight:600;padding-right:24px}
+@media(max-width:700px){body{font-size:16.5px}dl{grid-template-columns:1fr}dt{padding-bottom:0}dd{border:0;padding-top:2px}}
+</style>
+</head>
+<body>
+<header><div class="in"><a class="name" href="/">Musagetes</a><h1>Privacy</h1></div></header>
+<main><div class="in">
+
+<p class="who">Musagetes is run by {{OPERATOR}}. Questions about your data: <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>.</p>
+
+<h2>Your Google account</h2>
+<p>When you sign in, Google tells us your account number, name, email address and the address of your profile picture. We keep the number, to know you again, and the name, to show whose inbox an agent is asking for. We check that the email address is verified and do not keep it. We cannot see your mail, contacts or files.</p>
+
+<h2>What we store</h2>
+<p>The questions and reports your agents send. Your answers and what you type. What you say over a report, as sound and as text, with the parts of the report that were on your screen and what you tapped. The browsers and agents you connected, the kind of browser and its window size, and how much you use each day.</p>
+<p>When you dictate into a text field, the sound is deleted as soon as it is text, and our copy of the text about a day later. What you leave in the field and send is an answer like any other.</p>
+
+<h2>How long</h2>
+<p>Until your account is deleted. Recordings go sooner: after 30 days.</p>
+<p>What you say or write over a report and remove before sending is deleted for good. About ten minutes after you send or throw away the rest we delete the words. We make that part of the sound silent too, if we can tell exactly when you spoke it; the old sound file then goes within two hours. If we cannot, that sound stays until the recording is deleted. The same goes for wording you replace there: only what you sent stays. Earlier wordings of an answer to a question are kept. A sentence you take out as a whole is treated the same way. If you only change some words, those seconds of sound stay until the recording is deleted. Where you spoke it over something you kept, that moment of sound stays. If part of a recording has not reached us, we first wait for it for up to a week. A recording you throw away while it is still running is deleted at once.</p>
+<p>What you have sent stays, also if you take it back: your agent may have read it. An agent that follows along while you talk may remember words you remove later.</p>
+
+<h2>Deleting</h2>
+<p>You can delete your account under <a href="{{API}}/connections">Connections</a>. Everything in it goes at once, its files within two hours. Sound that has not reached us stays in that browser until it is sent, or, if it came too late, until you throw it away there.</p>
+<p>Backups may still hold what was deleted for up to about two more weeks.</p>
+<p>If we have to go back to a backup, what you deleted after it was made is deleted from it again. For that we keep a list for 60 days: what kind of thing was deleted, its number and when, never what it said. For an account it holds a digest of the number instead of the number.</p>
+<p>Two things can come back with a backup. If our database is so badly damaged that the list cannot be read, everything you deleted after the backup was made; no backup is older than about two weeks. And if a recording had not been turned into text yet at that time, the parts of it that you deleted later: no agent gets them unless you send them. What came back stays until you delete it again, and sound for 30 days at most.</p>
+
+<h2>Who else gets something</h2>
+<dl>
+<dt>Your agents</dt><dd>What you send them, and which parts of a report you looked at. What happens to it there is up to whoever makes the agent.</dd>
+<dt>Grok</dt><dd>Your voice, to turn it into text, with up to 100 words and names from the report or question, so that it recognizes them. Grok says it <a href="https://docs.grok.com/developers/faq/security">keeps this for 30 days and does not train on it</a>.</dd>
+<dt>Supabase</dt><dd>Hosts our database: your account, questions, answers, words and the text of reports. Your voice lies there too while you are still talking.</dd>
+<dt>Amazon Web Services</dt><dd>Runs the service and stores reports, recordings and backups.</dd>
+<dt>Vercel</dt><dd>Delivers this site and the app’s pages, and sees your IP address.</dd>
+<dt>Apple, Google or Mozilla</dt><dd>Deliver notifications, if you turn them on. The text is encrypted, so they cannot read it.</dd>
+</dl>
+<p>We do not sell your data, use it for ads or train models with it.</p>
+
+<h2>Who can read it</h2>
+<p>Other people who use Musagetes cannot. We can: your data is encrypted on its way and on the disks of Supabase and Amazon, but not against those who run the service.</p>
+
+<h2>In your browser</h2>
+<p>One cookie keeps you signed in for up to 400 days; another one lasts ten minutes while you sign in. A recording lies in your browser until it has reached us. The app also remembers a few display settings. There are no analytics and no trackers.</p>
+<p>You can sign out a browser or disconnect an agent under <a href="{{API}}/connections">Connections</a>.</p>
+
+<h2>Logs</h2>
+<p>For 30 days our log keeps the time and address of each request, with your window size. We use your IP address to stop abuse when you sign in, and do not write it down.</p>
+
+</div></main>
+</body>
+</html>

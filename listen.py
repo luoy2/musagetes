@@ -1,12 +1,21 @@
 """From sound to sentences. When the agent cannot be reached, also the one call to a model."""
-import base64, json, os, queue, re, shlex, subprocess, sys, tempfile, threading, time, urllib.request
+import base64, contextlib, errno, json, os, queue, re, shlex, subprocess, sys, tempfile, threading, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from config import CONFIG, HERE, config, now
-from rules import mark, sentences, words
+from rules import mark, sentences, together, words
 
 PACE = 12                                      # a finished recording is read so many times faster than it was spoken; the service hangs up on much more
 PCM = ["-af", "aresample=async=1:min_hard_comp=0.2:first_pts=0", "-ac", "1", "-ar", "16000"]              # a piece that never came leaves a silence, so what follows keeps its seconds
+class Unanswered(RuntimeError): """The speech service did not say all of it."""
+class Unusable(Exception): """This sound cannot be read, or not be written again."""
+def over(code, said=b"", name="ffmpeg"):
+    """A program has ended, ffmpeg above all. What it gave counts only when it ended well: half of it looks like all of it.
+    One that the computer stopped, or that had no room, says nothing about the sound; the same goes for one that cannot be started. Those are ordinary errors, and it is tried again."""
+    if code < 0: raise RuntimeError(f"{name} was stopped ({code})")
+    if b"No space left" in said: raise OSError(errno.ENOSPC, "no room to write the sound")
+    if code: raise Unusable(f"{name}: {code} {said.decode(errors='replace').strip()[-300:]}")
+def sounds(cmd, **kw): r = subprocess.run(cmd, capture_output=True, **kw); over(r.returncode, r.stderr, Path(cmd[0]).name); return r
 def run(cmd, **kw):
     r = subprocess.run(cmd, capture_output=True, text=True, **kw)
     if r.returncode: raise RuntimeError(f"{Path(cmd[0]).name}: {r.stderr.strip()[-300:]}")
@@ -28,11 +37,11 @@ def asr(files, hints):
     """Finished recordings, through the same service as live speech."""
     _, vendor, _, rate = speech()
     def one(f):
-        sound = subprocess.run(["ffmpeg", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"], capture_output=True, check=True).stdout; p = hearing(hints, pace=PACE)
+        sound = sounds(["ffmpeg", "-v", "error", "-i", str(f), "-vn", "-ac", "1", "-ar", str(rate), "-f", "s16le", "-"]).stdout; p = hearing(hints, pace=PACE)
         try: out = p.communicate(sound, timeout=60 + len(sound) / 2 / rate / PACE * 2)[0]
-        except subprocess.TimeoutExpired: p.kill(); p.communicate(); raise RuntimeError(f"{vendor} 太慢")
+        except subprocess.TimeoutExpired: p.kill(); p.communicate(); raise Unanswered(f"{vendor} 太慢")
         end = json.loads((out.splitlines() or [b"{}"])[-1])
-        if not end.get("last"): raise RuntimeError(end.get("error") or f"{vendor} 没有回答")
+        if not end.get("last"): raise Unanswered(end.get("error") or f"{vendor} 没有回答")
         return [x for u in end["utterances"] for x in sentences(u)]
     with ThreadPoolExecutor(4) as x: return list(x.map(one, files))
 class Ear:
@@ -55,6 +64,9 @@ class Ear:
             if "fed" in j: self.fed = time.time()
             if "utterances" in j: self.utts = [self.whole(n, u) for n, u in enumerate(j["utterances"])]
         if not last: self.error = self.error or "cut off"
+        elif not self.error:                                                    # it has heard the end of what ffmpeg gave. Whether that was all of the sound, ffmpeg says
+            try: over(self.sound.wait()); over(self.hear.wait(), name="hear")
+            except Exception as e: self.error = str(e)
         self.ended.set(); self.hear.stdout.close(); self.hear.wait(); self.sound.wait()
     def whole(self, n, u):
         """With the seconds of the whole recording. The words of a finished one come only once."""
@@ -66,8 +78,8 @@ class Ear:
         for p in (self.sound, self.hear): p.kill() if p.poll() is None else None
 def unheard(mp3, utts):
     """Stretches with sound that no sentence covers."""
-    r = subprocess.run(["ffmpeg", "-hide_banner", "-i", str(mp3), "-af", "silencedetect=noise=-38dB:d=0.5", "-f", "null", "-"], capture_output=True, text=True).stderr
-    total = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp3)])); quiet = []; a = None
+    r = sounds(["ffmpeg", "-hide_banner", "-i", str(mp3), "-af", "silencedetect=noise=-38dB:d=0.5", "-f", "null", "-"]).stderr.decode(errors="replace")
+    total = float(sounds(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp3)]).stdout); quiet = []; a = None
     for k, v in re.findall(r"silence_(start|end): (-?[\d.]+)", r):
         if k == "start": a = max(0, float(v))
         elif a is not None: quiet.append((a, float(v))); a = None
@@ -79,23 +91,52 @@ def unheard(mp3, utts):
     return gaps
 def seconds(sound):
     """How long the recording is at the end of these pieces."""
-    return len(subprocess.run(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", *PCM, "-f", "s16le", "-"], input=sound, capture_output=True).stdout) / 32000
+    if not sound: return 0
+    return len(sounds(["ffmpeg", "-v", "error", "-i", "pipe:0", "-vn", *PCM, "-f", "s16le", "-"], input=sound).stdout) / 32000
+def pcm(src, rate):
+    """The samples, piece by piece: an hour is not held in memory."""
+    p = subprocess.Popen(["ffmpeg", "-v", "error", "-i", str(src), "-vn", *PCM[:-1], str(rate), "-f", "s16le", "-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    try:
+        while b := p.stdout.read(1 << 20): yield b
+        over(p.wait())
+    finally: p.kill(); p.stdout.close(); p.wait()
+def silenced(sound, stay, rate=48000):
+    """The same sound at the same seconds, and nothing but zeros outside of `stay`."""
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t); src = d / "in"; src.write_bytes(sound); webm = sound[:4] == b"\x1aE\xdf\xa3"; new = d / ("new.webm" if webm else "new.mp4"); at = 0
+        out = subprocess.Popen(["ffmpeg", "-v", "error", "-f", "s16le", "-ar", str(rate), "-ac", "1", "-i", "-", *(["-c:a", "libopus"] if webm else ["-c:a", "aac", "-movflags", "+faststart"]), "-b:a", "64k", str(new)], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        said = []; ear = threading.Thread(target=lambda: said.append(out.stderr.read()), daemon=True); ear.start()
+        try:
+            for b in pcm(src, rate):
+                n = len(b) // 2; z = bytearray(len(b))
+                for x, y in stay:
+                    i, j = max(0, round(x * rate) - at), min(n, round(min(y, 1e6) * rate) - at)
+                    if i < j: z[2 * i:2 * j] = b[2 * i:2 * j]
+                out.stdin.write(z); at += n
+            out.stdin.close()
+        except BrokenPipeError: pass
+        finally:
+            with contextlib.suppress(BrokenPipeError): out.stdin.close()
+            bad = out.wait(); ear.join(); out.stderr.close()
+        over(bad, said[0])
+        if not at or abs(sum(len(b) for b in pcm(new, 8000)) / 16000 - at / rate) > .2: raise Unusable("not to be written")
+        return new.read_bytes()
 def again(sound, utts, log, done=(), strict=True):
     """Stretches with a voice that no sentence covers are listened to once more. done: seconds that were settled earlier.
     Gives the sentences found and the stretches that stay unclear. strict: a stream that lost too much is an error, and all of it is listened to again."""
     with tempfile.TemporaryDirectory() as t:
         d = Path(t); src = d / "audio.bin"; src.write_bytes(sound); mp3 = d / "audio.mp3"; hints = words(log); more, missed = [], []
-        run(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", *PCM, "-b:a", "48k", str(mp3)])
-        total = float(run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp3)])); gaps = unheard(mp3, utts + [{"start": a, "end": b} for a, b in done])
+        sounds(["ffmpeg", "-v", "error", "-y", "-i", str(src), "-vn", *PCM, "-b:a", "48k", str(mp3)])
+        total = float(sounds(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(mp3)]).stdout); gaps = unheard(mp3, utts + [{"start": a, "end": b} for a, b in done])
         if strict and (len(gaps) > 20 or sum(y - x for x, y in gaps) > max(6, total * .25)): raise RuntimeError("the stream lost too much")
         for at in range(0, len(gaps), 20):
             some = gaps[at:at + 20]; cuts = [d / f"gap-{n:02d}.wav" for n in range(len(some))]        # not mp3: ffmpeg 9.1 cannot write one that is cut at the end of the sound
             try:
-                for f, (x, y) in zip(cuts, some): run(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0, x - .3):.2f}", "-t", f"{y - x + .6:.2f}", "-i", str(mp3), "-af", "adelay=400,apad=pad_dur=0.4", str(f)])
+                for f, (x, y) in zip(cuts, some): sounds(["ffmpeg", "-v", "error", "-y", "-ss", f"{max(0, x - .3):.2f}", "-t", f"{y - x + .6:.2f}", "-i", str(mp3), "-af", "adelay=400,apad=pad_dur=0.4", str(f)])
                 heard_now = asr(cuts, hints)
-            except (RuntimeError, subprocess.SubprocessError) as e: print(now(), "second try:", e, file=sys.stderr, flush=True); heard_now = [[] for _ in cuts]
+            except (Unanswered, Unusable) as e: print(now(), "second try:", e, file=sys.stderr, flush=True); heard_now = [[] for _ in cuts]
             for (x, y), got in zip(some, heard_now):
-                if got: more.append({"start": round(x, 2), "end": round(y, 2), "text": "".join(u["text"] for u in got), "second_try": True})
+                if got: more.append({"start": round(x, 2), "end": round(y, 2), "text": together(got), "second_try": True})
                 else: missed.append([round(x, 1), round(y, 1)])
     return more, missed
 RECAP = """有人边看报告边说话，下面每段是语音转写的原话，和他当时看着或点了的那一块。写报告的 agent 现在连不上，你替它先做总结。

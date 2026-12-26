@@ -32,7 +32,8 @@ Make a settings file of your own (see Speech, below) and add the address people 
     "sign_in": { "with": "code" }
 
 `docker compose exec musagetes ./musagetes invite Anna` prints a link for Anna. It is good once, for a day. The same name is the same person.
-Somebody who is signed in adds their other phone or browser themselves, at `/connections`: it shows a code that is good for ten minutes.
+Somebody who is signed in adds their other phone or browser themselves, at `/connections`, behind the small figure at the top of the app: it shows a code that is good for ten minutes.
+There they can also delete their account: everything of theirs goes, the files within two hours. Backups keep it until they are written over.
 
 With an OpenID provider, such as Google, people need no link:
 
@@ -83,9 +84,10 @@ Any agent that speaks MCP needs one link, `https://musagetes.example.org/mcp`. I
     codex mcp add musagetes --url https://musagetes.example.org/mcp && codex mcp login musagetes
 
 For Claude Code there is also a small plugin, `connect/`: once you have not written in a session for five minutes, a question it would open in the terminal goes to Musagetes instead.
-It remembers the time of your last message, on that computer only.
+It remembers the time of your last message, on that computer only. When a session begins, it also says once if Musagetes is not connected there, not signed in, or missing in Codex on the same computer. `connect/codex/` does the same for Codex, which asks you to trust it; whether you have signed in, Codex keeps in the keychain, so that one is not said there. A `musagetes-connect` from before version 0.2.0 does not remind: `claude plugin marketplace update musagetes`, then `claude plugin update musagetes-connect@musagetes`.
+With `site` in the configuration, `musagetes site` also writes `connect.sh`: it connects every Claude Code and Codex on a computer at once.
 
-Claude Code goes on by itself when an answer comes, also after the session was closed and opened again. Codex gets it while it waits, or when you speak to it next.
+Claude Code goes on by itself when an answer comes, also after the session was closed and opened again. Codex does not wake up: it gets the answer while it waits, or when it looks again after you spoke to it.
 
 Behind Tailscale, without `address`, agents use the command line and the plugin instead:
 
@@ -113,21 +115,37 @@ Do this before the first start, or remove the old volume (`docker volume rm musa
 
     docker compose cp musagetes:/state/seal.key . && docker compose cp musagetes:/state/vapid.pem .
 
+What was deleted goes from the backup too, thirteen days later. When that would be more than fifty files and more than half of them, nothing is deleted, and the file `backup.stopped` in the state folder says how many of how many. Once you know why:
+`python -c "import clock; clock.forget(True)"` in the folder of the program, with the surroundings of the service.
+One of the two at a time, by night or by hand. That holds for what runs on this computer: when `backup.to` is another machine and the connection breaks in the middle of a deletion, what already runs there may still finish.
+
 ## Back from a backup
 
 The number is the day of the week, 0 is Monday. What was in use stays as database `before`.
 
+    ( set -e
     docker compose stop musagetes
     docker compose run --rm setup                    # on a new computer: the logins, which are in no dump
     docker compose run --rm --entrypoint sh setup -ec '
-      export PGHOST=postgres PGUSER=$MUSAGETES_ADMIN PGPASSWORD=$MUSAGETES_ADMIN_PASSWORD
+      export PGHOST=postgres PGUSER=$MUSAGETES_ADMIN PGPASSWORD=$MUSAGETES_ADMIN_PASSWORD; cd /app; f=$(mktemp)
       createdb restored
       pg_restore --exit-on-error -d restored /backup/musagetes-3.dump
-      psql -d postgres -c "alter database musagetes rename to before" -c "alter database restored rename to musagetes"
+      .venv/bin/python -c "import os, postgres, psycopg; postgres.load(postgres.owner(psycopg.conninfo.make_conninfo(os.environ[\"MUSAGETES_DATABASE\"], dbname=\"restored\")))"
+      psql -v ON_ERROR_STOP=1 -1 -d musagetes -c "copy (select musagetes.erased_here()) to stdout" >$f
+      { echo "create temp table was (j jsonb); copy was from stdin;"; cat $f; echo "\\."; echo "select musagetes.erase_again(j) from was;"; } | psql -v ON_ERROR_STOP=1 -1 -d restored
+      psql -v ON_ERROR_STOP=1 -1 -d postgres -c "alter database musagetes rename to before" -c "alter database restored rename to musagetes"
       rsync -a /backup/files /state/'
-    docker compose up -d                             # also the steps that are newer than the dump
+    docker compose up -d )
 
-On a new computer put `seal.key` and `vapid.pem` back into `/state` before that last line, owned by user 10001.
+Paste all of it at once: the first command that fails ends it, and the service stays stopped. Until the two databases change their names, what was in use is as it was: `docker compose up -d` goes on with it, and `dropdb restored` clears up. After that only the last line but one is
+left to do again, before the service starts.
+
+Before the names change, what was deleted for good since the dump was made is deleted again: words, recordings, accounts, and the phones and computers that were signed out. The database in use says what that is. When it cannot say it any more, this ends there. To go on all the same, put
+`psql -v ON_ERROR_STOP=1 -1 -d restored -c "select musagetes.erase_again()"` in the place of the two lines with `erased_here` and `erase_again`: then all of that comes back with the dump. Look through what is there, and sign out again what should not come in.
+
+That line does one thing more, and so it is never left out: nothing leaves by itself after a restore. What was waiting to be sent when the dump was made is taken back, and the person gives it again. The other limits stand under "Known limits" in [hosted.md](hosted.md).
+
+On a new computer put `seal.key` and `vapid.pem` back into `/state` first, owned by user 10001.
 
 ## Updating
 

@@ -2,8 +2,9 @@
 The phone comes in by the login that `tailscale serve` adds, an agent's computer by its token. What the replies hold is in backend/contract.md."""
 import base64, functools, hashlib, json, os, re, secrets, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import accounts, capabilities, front, listen, mcp, rules, store
+import accounts, capabilities, front, listen, mcp, rules, store, words
 from config import COMPUTER, HERE, PORT, ROOT, config, now
+from words import say
 
 OWNER = PERSON = None                          # behind Tailscale: the login that may come in, and the person it belongs to. Else people sign in (accounts.py), and there are many
 def log(*a): print(now(), *a, file=sys.stderr, flush=True)
@@ -20,21 +21,22 @@ def vapid():
         v = Vapid.from_file(str(p))
     return v, base64.urlsafe_b64encode(v.public_key.public_bytes(Encoding.X962, PublicFormat.UncompressedPoint)).rstrip(b"=").decode()
 def push(person, title, body, tid):
-    """Encrypted for the phone; the push service sees only that something was sent."""
+    """Encrypted for the phone; the push service sees only that something was sent. body: words as they are, or ours with what stands in them, said in the language of each phone."""
     from pywebpush import webpush, WebPushException
     phones = store.phones(person); badge = store.waiting(store.Who(person)) if phones else 0; sent = 0
     for i, sub in phones:
-        try: webpush(sub, json.dumps({"title": title[:80], "body": body[:160], "id": tid, "badge": badge}, ensure_ascii=False), vapid_private_key=vapid()[0], vapid_claims={"sub": "mailto:noreply@example.com"}, ttl=86400, timeout=10); sent += 1
+        try: webpush(sub, json.dumps({"title": title[:80], "body": (body if isinstance(body, str) else say(*body, to=sub.get("lang", "zh")))[:160], "id": tid, "badge": badge}, ensure_ascii=False), vapid_private_key=vapid()[0], vapid_claims={"sub": "mailto:" + (config().get("contact") or "noreply@example.com")}, ttl=86400, timeout=10); sent += 1
         except WebPushException as e:
             code = getattr(e.response, "status_code", None); log("push failed", code)
             if code in (404, 410): store.forget_phone(person, i)
         except Exception as e: log("push failed", type(e).__name__)
     return sent
 def worded(n):
+    """Theirs as it is, or ours as push takes it."""
     who = store.Who(n["person"])
     if n["what"] == "new": return store.questions(who, n["id"])[0]["text"] if store.todo(who, n["id"])["type"] == "question" else ""
-    if n["what"] == "ready": return f"{len(store.draft(who, n['id'], False)['items'])} 段话，等你发送"
-    return {"failed": "没转成文字，点开重试", "silent": "没听清，点开再说一次", "stuck": "没寄出去，一小时后再试", "unread": "一天了，对方还没读", "old tick": "定时任务停了", "old backup": "备份过期了"}.get(n["what"], "")
+    if n["what"] == "ready": return "{0} 段话，等你发送", len(store.draft(who, n["id"], False)["items"])
+    ours = {"failed": "没转成文字，点开重试", "silent": "没听清，点开再说一次", "stuck": "没寄出去，一小时后再试", "unread": "一天了，对方还没读", "old tick": "定时任务停了", "old backup": "备份过期了"}.get(n["what"]); return (ours,) if ours else ""
 def tell(person=None, about=None):
     """Tells the phones what is due. Gives the number of phones that were told about this one."""
     got = 0
@@ -58,19 +60,39 @@ def older(r):
     return {**r, "text": x["text"], "id": x["id"], "live": bool(x["text"]) and x["text"][-1] not in "。？！?!", "said": list(dict.fromkeys(w["id"] for w in r["rows"]))}
 class TooLarge(ValueError): pass
 class H(BaseHTTPRequestHandler):
-    protocol_version = "HTTP/1.1"; cookie = None
+    protocol_version = "HTTP/1.1"; cookie = None; unread = False
+    def parse_request(self):
+        """Where every request comes in. One whose end can be read in two ways is not answered further than that, and nothing behind it on the line is a request: what stands in front of us may have read it the other way."""
+        if not super().parse_request(): return False
+        h = self.headers; n, te = ([x.strip() for x in h.get_all(k) or []] for k in ("Content-Length", "Transfer-Encoding")); self.unread = bool(te or n and n != ["0"])
+        if not (h.defects or h.get_payload() or any(re.search(r"\s", k) for k in h) or len(n + te) > 1 or te and te[0].lower() != "chunked" or n and not re.fullmatch("[0-9]{1,15}", n[0])): return True
+        self.close_connection = True; self.send(400, {"error": "where does it end?"}); return False
     def log_message(self, f, *a):
-        path = re.sub(r"^(/upload/).*", r"\1…", self.path.partition("?")[0]) if not self.path.startswith("/api/") else self.path          # what stands behind a ? or in an upload address opens a door
+        path = re.sub(r"^(/upload/).*", r"\1…", self.path.partition("?")[0]) if not self.path.startswith("/api/") or self.path.startswith("/api/archive") else self.path          # what stands behind a ? or in an upload address opens a door, or is what somebody looks for
         if path not in ("/agent/wait", "/mcp") or a[1] != "200": print(now(), self.command, path, a[1] if len(a) > 1 else "", flush=True)       # every session asks every other second
     def send(self, code, body, kind="application/json", csp=None, **more):
         b = body if isinstance(body, bytes) else (body if isinstance(body, str) else json.dumps(body, ensure_ascii=False)).encode(errors="replace")
         self.send_response(code); self.send_header("Content-Type", kind + "; charset=utf-8"); self.send_header("Content-Length", str(len(b)))
         for k, v in {**front.ALWAYS, "Referrer-Policy": more.pop("Referrer_Policy", "no-referrer"), "X-Version": front.version(), **{k.replace("_", "-"): v for k, v in more.items()}, **self.allowed()}.items(): self.send_header(k, v)          # each of them once: two that say who may read it, and a browser lets nobody
         if csp: self.send_header("Content-Security-Policy", csp)
+        if self.unread: self.close_connection = True                             # an answer before all of it was read: the rest would be taken for the next request
         if self.close_connection: self.send_header("Connection", "close")       # else the next request on it finds nobody
         if self.cookie: self.send_header("Set-Cookie", f"musagetes={self.cookie}; HttpOnly; SameSite=Lax; Path=/; Max-Age=34560000" + ("; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""))
         self.end_headers(); self.wfile.write(b)
+    def pieces(self, cap):
+        """A body whose length nobody said: a balancer passes one on in pieces, each with its own length (RFC 9112, 7.1)."""
+        after, self.close_connection, b = self.close_connection, True, b""                                     # whatever is wrong with it, nothing behind it is read as a request
+        while True:
+            if not (m := re.fullmatch(rb"([0-9a-fA-F]{1,8})[ \t]*(?:;[^\r\n]*)?\r\n", self.rfile.readline(1000))): raise ValueError("cut off")
+            if not (n := int(m[1], 16)): break
+            if len(b) + n > cap: raise TooLarge("too large")
+            b += (x := self.rfile.read(n))
+            if len(x) < n or self.rfile.read(2) != b"\r\n": raise ValueError("cut off")
+        for _ in range(20):
+            if self.rfile.readline(1000) == b"\r\n": self.close_connection, self.unread = after, False; break
+        return b
     def body(self, cap):
+        if "Transfer-Encoding" in self.headers: return self.pieces(cap)
         n = int(self.headers.get("Content-Length") or 0)
         if n > cap:
             self.close_connection = True
@@ -78,7 +100,7 @@ class H(BaseHTTPRequestHandler):
             raise TooLarge("too large")
         b = self.rfile.read(n)
         if len(b) < n: self.close_connection = True; raise ValueError("cut off")   # half a piece must not count as a piece
-        return b
+        self.unread = False; return b
     def allowed(self):
         """Our own pages may call from their own address, with the person's sign-in. Nobody else's: without these lines a browser keeps the answer from them, and does not even send what has our header."""
         return {"Access-Control-Allow-Origin": front.places()[1], "Access-Control-Allow-Credentials": "true", "Access-Control-Expose-Headers": "X-Version", "Vary": "Origin"} if front.split() and self.headers.get("Origin") == front.places()[1] else {}
@@ -89,7 +111,7 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self): self.handle_one(True)
     def do_DELETE(self): self.close_connection = True; self.send(405, b"", Allow="POST")                  # an agent that leaves says so; there is nothing to end
     def handle_one(self, post):
-        path, _, query = self.path.partition("?"); p = path.strip("/").split("/"); self.cookie = None; mine = p[0] == "agent"          # mine: spoken to by an agent, who wants to know why
+        path, _, query = self.path.partition("?"); p = path.strip("/").split("/"); self.cookie = None; words.asked(self.headers.get("Accept-Language")); mine = p[0] == "agent"          # mine: spoken to by an agent, who wants to know why
         no = lambda code, text, why: self.send(code, {"error": (str(why.args[0]) if why.args else text)[:1000] if mine else text})
         try:
             if not (way := capabilities.route(self.command, path)): self.close_connection = True; raise KeyError("no such path")          # what the table does not hold does not exist
@@ -113,8 +135,9 @@ class H(BaseHTTPRequestHandler):
         except accounts.Wrong as e: self.page(accounts.stop_page(e), 400)
         except (KeyError, FileNotFoundError) as e: no(404, "not found", e)
         except rules.Changed as e: no(409, "changed", e)
+        except store.Late as e: no(410, say("这段录音早已收尾，这些声音来得太晚，没有收下"), e)
         except store.TooMuch as e: no(429, "too much", e)
-        except store.Spent as e: self.close_connection = True; self.send(429, {"error": {"sound": "这个月的语音用完了，可以打字", "today": "今天大家的语音用完了，可以打字，明天就有"}.get(str(e), "放不下了，这里的额度用完了")})
+        except store.Spent as e: self.close_connection = True; self.send(429, {"error": say({"sound": "这个月的语音用完了，可以打字", "today": "今天大家的语音用完了，可以打字，明天就有"}.get(str(e), "放不下了，这里的额度用完了"))})
         except PermissionError as e: self.send(403, {"error": str(e)[:200]})
         except TooLarge as e: self.send(413 if mine else 400, {"error": str(e)})
         except (ValueError, TypeError, AttributeError) as e: isinstance(e, ValueError) or log(path, e); self.send(400, {"error": str(e)[:300]})
@@ -122,7 +145,7 @@ class H(BaseHTTPRequestHandler):
         except ConnectionError: self.close_connection = True                    # the other side has gone
         except Exception as e: log(self.command, path, type(e).__name__, str(e)[:300]); self.send(500, {"error": type(e).__name__})
     # ---------- signing in, and agents that come by the MCP address ----------
-    def page(self, b, code=200): self.send(code, b, "text/html", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'", Referrer_Policy="same-origin")
+    def page(self, b, code=200, **more): self.send(code, b, "text/html", "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; base-uri 'none'; frame-ancestors 'none'", Referrer_Policy="same-origin", **more)
     def go(self, to): self.send(303, b"", Location=to)
     def ours(self):
         """A form of our own page sent this, not another site."""
@@ -145,19 +168,19 @@ class H(BaseHTTPRequestHandler):
         if p[0] == "upload" and len(p) == 2 and post: self.send(200, mcp.uploaded(p[1], lambda: self.body(20_000_000))); return True
         if front.split() and not post and (p == [""] or p[0] == "t" and len(p) == 2 and re.fullmatch(r"[\w-]+", p[1])): self.go(front.places()[1] + "/" + "/".join(p)); return True      # the app is opened there, and it comes back here to sign in
         if s["with"] == "tailscale": return False
-        if p[0] in front.KINDS and len(p) == 1 and p[0] not in ("backend.js", "scenes.js") and not post: self.send(200, (HERE / p[0]).read_bytes(), front.KINDS[p[0]]); return True
+        if p[0] in front.KINDS and len(p) == 1 and p[0] not in ("words.js", "backend.js", "scenes.js") and not post: self.send(200, (HERE / p[0]).read_bytes(), front.KINDS[p[0]]); return True
         local = lambda n: n if n and re.match(r"/(?![/\\])", n) and not re.search(r"[\x00-\x1f\\]", n) else "/"
-        if p == ["sign-in"] and not post: q = self.query(); self.page(accounts.sign_in_page(local(q.get("next")), code=q.get("code", ""))); return True
+        if p == ["sign-in"] and not post: q = self.query(); self.page(accounts.sign_in_page(local(q.get("next")), code=q.get("code"))); return True
         if p == ["enter"] and post:
             self.ours(); q = self.form(); to = local(q.get("next")); code = re.sub(r"[\s-]", "", q.get("code", "")).upper()
-            if not accounts.tries(self.ip()): self.page(accounts.sign_in_page(to, "试得太多了，十分钟后再来。"), 429); return True
-            self.cookie = store.enter(code, self.device()); self.go(accounts.onward(to)) if self.cookie else self.page(accounts.sign_in_page(to, "这个登录码不对，或已经过期。"), 403); return True
+            if not accounts.tries(self.ip()): self.page(accounts.sign_in_page(to, say("试得太多了，十分钟后再来。")), 429); return True
+            self.cookie = store.enter(code, self.device()); self.go(accounts.onward(to)) if self.cookie else self.page(accounts.sign_in_page(to, say("这个登录码不对，或已经过期。"), ""), 403); return True
         if s["with"] == "openid" and p in (["leave"], ["signed-in"]) and not post:
             try:
                 if p == ["leave"]: to, kept = accounts.leave_for(local(self.query().get("next"))); self.send(303, b"", Location=to, Set_Cookie=f"musagetes_away={kept}; HttpOnly; SameSite=Lax; Path=/signed-in; Max-Age=600" + ("; Secure" if s["address"].startswith("https:") else ""))
                 else: c = re.search(r"(?:^|;\s*)musagetes_away=([\w.-]+)", self.headers.get("Cookie", "")); person, to = accounts.come_back(self.query(), c and c[1], self.ip()); _, self.cookie = store.phone(person, None, self.device()); self.go(accounts.onward(local(to)))
             except PermissionError as e: self.page(accounts.sign_in_page("/", str(e)), 403)
-            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e: log("sign-in:", type(e).__name__); self.page(accounts.sign_in_page("/", "现在连不上登录服务，请稍后再试。"), 502)
+            except (OSError, ValueError, KeyError, subprocess.SubprocessError) as e: log("sign-in:", type(e).__name__); self.page(accounts.sign_in_page("/", say("现在连不上登录服务，请稍后再试。")), 502)
             return True
         return False
     def device(self): return next((n for n in ("iPhone", "iPad", "Android", "Macintosh", "Windows") if n in self.headers.get("User-Agent", "")), "browser")
@@ -171,6 +194,10 @@ class H(BaseHTTPRequestHandler):
             q = self.form()
             if q.get("do") == "code": code = store.invite(who)
             elif q.get("end"): store.disconnect(who, q["end"])
+            elif q.get("do") in ("delete", "forget"):
+                if accounts.settings()["with"] == "tailscale": raise PermissionError("one person's own service")
+                if (late := q["do"] == "forget" and accounts.opened("forget", q.get("proof")) != [who.person, who.device]) or q["do"] == "delete": return self.page(accounts.forget_page(who, store.called(who), late), 409 if late else 200)
+                store.forget(who); return self.page(accounts.stop_page(say("账号已删除")), Set_Cookie="musagetes=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0")
             if not code: return self.go("/connections")
         self.page(accounts.connections_page(store.connections(who), code))
     def mcp(self, post):
@@ -178,7 +205,7 @@ class H(BaseHTTPRequestHandler):
         a = accounts.address(); refuse = lambda code, e: (setattr(self, "close_connection", True), self.send(code, {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": e}}, **({"WWW_Authenticate": f'Bearer resource_metadata="{a}/.well-known/oauth-protected-resource/mcp", scope="inbox"'} if code == 401 else {})))
         if self.headers.get("Origin") not in (None, a): return refuse(403, "origin")
         t = re.fullmatch(r"[Bb]earer (\S+)", self.headers.get("Authorization", "")); r = t and store.sign_in(t[1].encode())
-        if not r or r[1] != "computer": return refuse(401, "sign in")
+        if not r or r[1] != "computer": return refuse(401, "Sign in. This is an MCP server. " + (f"To connect every Claude Code and Codex on this computer at once, follow \"Set up\" in {front.home()}/skill.md. To connect only this client, add" if front.home() else "Add") + f" its address to your client and call a tool, which opens the browser for the person to sign in: claude mcp add --transport http --scope user musagetes {a}/mcp; or codex mcp add musagetes --url {a}/mcp && codex mcp login musagetes. How to use it comes with the connection.")
         if not post: return self.send(405, b"", Allow="POST")
         if not accounts.often(r[0].device): self.close_connection = True; return self.send(429, {"jsonrpc": "2.0", "id": None, "error": {"code": -32000, "message": "too many calls"}}, Retry_After="30")
         try: q = json.loads(self.body(20_000_000))
@@ -221,6 +248,7 @@ class H(BaseHTTPRequestHandler):
             h = store.home(who); es = h["done"]["entries"]
             if "list" not in urllib.parse.urlparse(self.path).query.split("&"): h |= {"letters": [x for x in es if x["kind"] != "product"], "artifacts": [x for x in es if x["kind"] == "product"]}      # a page that was open before 2026-12-25 reads these
             if not (es or h["surveys"] or h["docs"]) and all(c["kind"] != "computer" for c in store.connections(who)) and (w := front.welcome()): h["connect"] = w      # nobody can send them anything yet
+            if accounts.settings()["with"] != "tailscale": h["account"] = accounts.address() + "/connections"
             return self.send(200, h)
         if p == ["api", "archive"]: q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query); one = lambda k: (q.get(k) or [None])[0]; return self.send(200, store.archive(who, (one("words") or "")[:200], one("tag"), one("before"), one("todo")))
         if p[:2] == ["api", "questions"] and len(p) == 3: return self.send(200, store.questions(who, p[2]))
@@ -233,7 +261,7 @@ class H(BaseHTTPRequestHandler):
         if p == ["api", "device"]:
             b = read(5000); u = urllib.parse.urlparse(b["endpoint"])
             if u.scheme != "https" or not re.fullmatch(r"([a-z0-9-]+\.)*push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com", u.hostname or ""): raise ValueError("unknown push service")
-            if store.device(who, b): threading.Thread(target=push, args=(who.person, "通知已打开", "", ""), daemon=True).start()
+            if store.device(who, b, words.tongue()): threading.Thread(target=push, args=(who.person, ("通知已打开",), "", ""), daemon=True).start()
             return ok()
         if len(p) == 4 and p[:2] == ["api", "save"]: return ok(store.keep_answer(who, p[2], urllib.parse.unquote(p[3]), read(20_000), rq, pg))
         if len(p) == 5 and p[:2] == ["api", "chunk"] and p[3] == "audio": return self.send(200, {"ok": store.put_piece(who, p[2], int(p[4]), self.body(5_000_000))})
@@ -259,7 +287,7 @@ class H(BaseHTTPRequestHandler):
         end = time.time() + 80
         if store.begin(who, rid)["status"] == "discarded": return self.send(200, {"text": ""})                  # nothing was said
         while (w := store.words(who, rid))["status"] != "heard":
-            if w["status"] == "failed" or time.time() > end: return self.send(503, {"error": "没转成文字"})
+            if w["status"] == "failed" or time.time() > end: return self.send(503, {"error": say("没转成文字")})
             time.sleep(.1)
         self.send(200, {"text": w["text"]})
     def agent(self, post, p, query):
@@ -271,9 +299,9 @@ class H(BaseHTTPRequestHandler):
             return self.send(200, *store.letter_file(who, urllib.parse.parse_qs(query).get("session", [""])[0], p[1], p[2]))
         b = json.loads(b)
         if not isinstance(b, dict) or p not in (["put"], ["wait"], ["read"], ["got"], ["tell"], ["sessions"], ["name"], ["sent"]): raise KeyError("no such path")
-        if p == ["put"]: r = store.put(who, **{k: b.get(k) for k in ("session", "request_id", "kind", "title", "source", "html", "questions", "approve", "final")}); return self.send(200, {"id": r["id"], "url": "/t/" + r["id"], "notified": tell(who.person, r["id"]), "listening": r["listening"]})
+        if p == ["put"]: r = store.put(who, **{k: b.get(k) for k in ("session", "request_id", "kind", "title", "source", "html", "questions", "approve", "final", "folder")}); return self.send(200, {"id": r["id"], "url": "/t/" + r["id"], "notified": tell(who.person, r["id"]), "listening": r["listening"]})
         if p == ["wait"]: return self.send(200, {"notices": store.wait(who, b.get("session"), b.get("process"), b.get("take"), b.get("told") or [], b.get("deaf") or []), "every": every()})
-        if p == ["read"]: return self.send(200, {"letters": store.read(who, b.get("session"), b.get("id"))})
+        if p == ["read"]: return self.send(200, {"letters": store.read(who, b.get("session"), b.get("id"), b.get("folder"))})
         if p == ["tell"]: return self.send(200, store.tell(who, b.get("session"), b.get("request_id"), b.get("text"), b.get("to"), b.get("reply_to")))
         if p == ["sessions"]: return self.send(200, {"sessions": store.sessions(who, b.get("session"), b.get("about"))})
         if p == ["name"]: return self.send(200, {"name": store.name(who, b.get("session"), b.get("name"), b.get("give_to"), bool(b.get("drop")))})

@@ -9,7 +9,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 from playwright.sync_api import expect, sync_playwright
 from test_flow import Installed                                                  # first: it sets the state folder of the tests
 from test_clip import dots
-import mcp
+import client, mcp
 from compare import GIVEN
 KIND = os.environ.get("MUSAGETES_BROWSER", "chromium"); PHONE = KIND == "webkit"; HERE = Path(__file__).resolve().parent
 b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
@@ -55,14 +55,37 @@ class Front(http.server.BaseHTTPRequestHandler):
         finally: c.close()
         self.send_response(r.status); [self.send_header(k, v) for k, v in r.getheaders() if k.lower() not in (*hop, "date", "server")]; self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
     do_GET = do_POST = pass_on
+def below():
+    """Playwright's own processes and browsers, as far as this very process has started them."""
+    all_ = [l.split(None, 2) for l in subprocess.run(["ps", "-ax", "-o", "pid=,ppid=,command="], capture_output=True, text=True).stdout.splitlines()]; mine = {str(os.getpid())}
+    while more := {p for p, up, _ in all_ if up in mine} - mine: mine |= more
+    return [int(p) for p, _, what in all_ if p in mine and "playwright" in what and int(p) != os.getpid()]
+def started(wait=12):
+    """macOS leaves about one WebKit in ten without an answer when it starts (2026-12-25: its network process asks launchd for com.apple.analyticsd), and Playwright waits for the first page forever. All of it is ended then, and started anew."""
+    def end():
+        late.set()
+        for p in below():
+            try: os.kill(p, 9)
+            except ProcessLookupError: pass
+    for n in range(5):
+        late, what = threading.Event(), "it took too long"; play = sync_playwright().start(); t = threading.Timer(wait, end); t.start()
+        try: b = getattr(play, KIND).launch(**({} if PHONE else {"args": ["--disable-features=IsolateSandboxedIframes", "--autoplay-policy=no-user-gesture-required"]})); b.new_page()                                                # it stays: with the last page the network process would go, and the next one could get stuck again
+        except Exception as e: what = str(e)[:80]; late.is_set() or end()
+        finally: t.cancel(); t.join()                                                # an end that has begun is waited for, or it would take the browser from under the test
+        if not late.is_set(): return play, b
+        print(f"{KIND} did not come up, {n + 1}: {what}", flush=True)
+        try: play.stop()
+        except Exception: pass
+    raise RuntimeError(f"{KIND} did not come up five times")
 class Bench(Installed):
+    LOCALE = "zh-CN"
     @classmethod
     def setUpClass(c):
-        c.far = Far(); c.addClassCleanup(c.far.s.close); c.proxy = c.far.url; super().setUpClass(); c.front = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Front); c.front.to, c.front.owner, c.front.cut = c.port, c.owner, ""; c.url = f"http://127.0.0.1:{c.front.server_port}/"; threading.Thread(target=c.front.serve_forever, daemon=True).start(); c.addClassCleanup(c.front.shutdown); c.play = sync_playwright().start(); c.addClassCleanup(c.play.stop)
-        c.browser = getattr(c.play, KIND).launch(**({} if PHONE else {"args": ["--disable-features=IsolateSandboxedIframes", "--autoplay-policy=no-user-gesture-required"]})); c.addClassCleanup(c.browser.close)
+        c.far = Far(); c.addClassCleanup(c.far.s.close); c.proxy = c.far.url; super().setUpClass(); c.front = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Front); c.front.to, c.front.owner, c.front.cut = c.port, c.owner, ""; c.url = f"http://127.0.0.1:{c.front.server_port}/"; threading.Thread(target=c.front.serve_forever, daemon=True).start(); c.addClassCleanup(c.front.shutdown)
+        c.play, c.browser = started(); c.addClassCleanup(c.play.stop); c.addClassCleanup(c.browser.close)
     def setUp(self):
         super().setUp(); self.went = set(); self.addCleanup(self.written); size = dict(viewport=dict(width=393, height=780), has_touch=True) if PHONE else dict(viewport=dict(width=1440, height=900))
-        x = self.browser.new_context(locale="zh-CN", **size); self.addCleanup(x.close); x.set_default_timeout(8000); x.expose_binding("__went", lambda _, e: self.went.add(e)); x.add_init_script(HANDS)
+        x = self.browser.new_context(locale=self.LOCALE, **size); self.addCleanup(x.close); x.set_default_timeout(8000); x.expose_binding("__went", lambda _, e: self.went.add(e)); x.add_init_script(HANDS)
         self.page = x.new_page(); self.wrong = []; self.page.on("pageerror", lambda e: self.wrong.append(str(e))); self.page.on("response", lambda r: r.status >= 400 and "/api/talk/" not in r.url and self.wrong.append(f"{r.status} {r.url}")); self.addCleanup(lambda: self.assertEqual(self.wrong, []))
     def tearDown(self):
         if not self._outcome.success: print("\non the page:", self.acts(), "\nheard:", *self.lines(), sep="\n")
@@ -92,6 +115,14 @@ class Bench(Installed):
     def speak(self, k, s=2.5, during=lambda: None): p = self.page; p.evaluate("k => pitch(k)", k); p.wait_for_timeout(1100); p.evaluate("loud(true)"); during(); p.wait_for_timeout(int(s * 1000)); p.evaluate("loud(false)"); p.wait_for_timeout(1100)
     def only(self, k, text): self.assertRegex(text, rf"^({k}。)+$")                    # what was said, no other word, and not nothing
     def asked(self, title, *qs): i = self.command("ask", self.file("q.json", [{"id": i, "text": t, "why": f"{t}为什么问", "options": [{"label": o, "detail": f"{o}会怎样"} for o in os_], "recommended": os_[-1]} for i, t, *os_ in qs]), "--title", title).strip(); self.see(qs[0][1]); return i[3:]
+class Tongue(Bench):
+    LOCALE = "en-US"
+    def test_a_person_who_reads_english(self):
+        """Ours is English on every page, also what the service says itself; the question, the options and the answer go through as they were written."""
+        ours = lambda: self.page.evaluate("[...document.querySelectorAll('#app *')].filter(e => e.checkVisibility()).flatMap(e => [...e.childNodes].filter(n => n.nodeType === 3).map(n => n.data).concat(e.ariaLabel || '', e.placeholder || '')).filter(t => /[\\u3400-\\u9fff]/.test(t))")
+        self.listen(); p = self.page; p.goto(self.url); self.see("Nothing needs you right now"); self.assertEqual((ours(), p.evaluate("document.documentElement.lang")), ([], "en")); self.asked("上线", ("day", "哪天上线？", "今天", "明天"), ("who", "谁来看？", "我", "同事")); self.see("Question", ".queue")
+        self.tap("q"); self.see("I need more context", "#workspace"); self.see("Something else", "#workspace"); self.see("Recommended", "#workspace"); self.assertEqual({t for t in ours() if not re.search("哪天上线|今天|明天|谁来看|为什么问|会怎样", t)}, set()); p.wait_for_timeout(500); self.tap("pick:1"); self.see("谁来看？", "#workspace"); p.wait_for_timeout(500); self.tap("context")
+        m = self.letter(); self.assertEqual([(a["question"], a["choice"], a.get("needs_context", False)) for a in m["answers"]], [("哪天上线？", "明天", False), ("谁来看？", None, True)]); self.assertEqual((m["from"], m["title"]), ("机主", "上线")); self.see("Today", "#library")
 class Decide(Bench):
     def test_a_question_to_the_decision(self):
         self.listen(); self.page.goto(self.url); self.tap("notify"); self.until(lambda: self.http("GET", "/health")[0] == 200); self.page.wait_for_timeout(800)
@@ -130,9 +161,27 @@ class Review(Talks):
         self.tap("delete:2"); two = lambda n: self.until(lambda: self.page.wait_for_timeout(100) or len(self.rows()) == n); two(2); self.back(); two(3); self.assertEqual(self.rows(), r); self.tap("delete:2"); two(2); p.locator(".add.editor textarea").fill("周五前给我"); self.tap("add"); self.see("周五前给我", "#lines"); self.assertEqual(self.told(), [])                                   # nothing has left before they send
         self.tap("send"); p.wait_for_timeout(2500); self.assertEqual(self.told(), [])                                                      # and nothing before the minute is over
         m = self.letter(); self.assertEqual((m["from"], m["kind"], m["title"]), ("机主", "review", "计划")); a, b, c = m["items"]
-        self.assertEqual([(x["kind"], x.get("summary"), x.get("edited_by_owner", False), x.get("block", {}).get("path")) for x in m["items"]], [("note", "费用降一半", True, "#money"), ("note", None, False, "#people"), ("note", "周五前给我", True, None)]); self.only(1, a["quote"]); self.only(5, b["quote"]); self.assertNotIn("quote", c); self.assertIn("人手", json.dumps(b["tapped"], ensure_ascii=False)); self.assertNotIn("7。", json.dumps(m, ensure_ascii=False))
+        self.assertEqual([(x["kind"], x.get("summary"), x.get("edited_by_owner", False), x.get("block", {}).get("path")) for x in m["items"]], [("note", "费用降一半", True, "#money"), ("note", None, False, "#people"), ("note", "周五前给我", True, None)]); self.assertNotIn("quote", a); self.only(5, b["quote"]); self.assertNotIn("quote", c); self.assertIn("人手", json.dumps(b["tapped"], ensure_ascii=False)); self.assertNotIn("7。", json.dumps(m, ensure_ascii=False))
         for x, color in ((a, (204, 0, 0)), (b, (0, 0, 204))): rows, n = dots(x["picture"]); near = lambda dot: sum(abs(u - v) for u, v in zip(dot, color)) < 90; self.assertGreater(sum(near(r[i:i + 3]) for r in rows[::9] for i in range(0, len(r), n * 9)), 1000)                                  # the picture shows this block and no other
         self.assertEqual(len(self.told()), 1)
+    def test_a_picture_drawn_anew_is_as_large_as_it_was(self):
+        """The third trial: it was drawn on a page of another width a second after they had come back, and what stood below went to another place."""
+        self.listen(); p = self.page; p.goto(self.url); page = REPORT.replace("p{height:500px;", "p{").replace("费用", "费用" + "这一段要占好几行，窄一点就更高。" * 6); t = self.command("send", self.file("r.html", page), "--title", "计划").split()[0][3:]; self.see("计划", "#library"); self.show("计划"); self.talk(); self.over("费用"); self.speak(1); self.stop()
+        at = lambda: p.evaluate("[...document.querySelectorAll('.shot, [data-act^=\"edit:\"]')].filter(e => e.checkVisibility()).map(e => { const b = e.getBoundingClientRect(); return [b.left, b.top, b.width, b.height].map(Math.round) })"); p.wait_for_selector(".shot img:visible"); was = at()
+        p.goto(self.url); self.see("计划", "#library"); p.wait_for_timeout(900)
+        if not p.locator(".shot:visible").count(): self.tap("doc")
+        p.wait_for_selector(".shot:visible"); p.wait_for_timeout(300); first = at(); p.wait_for_selector(".shot img:visible"); p.wait_for_timeout(600); self.assertEqual((first, at()), (was, was)); self.assertGreater(was[0][3], 40)
+    def test_a_device_that_could_not_be_registered_keeps_its_bell(self):
+        p = self.page; self.front.cut = "/api/device"; self.addCleanup(setattr, self.front, "cut", ""); p.goto(self.url); self.tap("notify"); self.see("通知没开成", "#library"); expect(p.locator("[data-act=notify]")).to_have_count(1)
+        p.add_init_script("Notification.requestPermission()"); p.goto(self.url); expect(p.locator("[data-act=notify]")).to_have_count(1); self.front.cut = ""; p.evaluate("dispatchEvent(new Event('online'))"); expect(p.locator("[data-act=notify]")).to_have_count(0)             # allowed before, and not known to the service: known as soon as there is a network
+    def test_a_bell_whose_worker_did_not_come_says_so_and_works_the_next_time(self):
+        p = self.page; self.front.cut = "/sw.js"; self.addCleanup(setattr, self.front, "cut", ""); p.goto(self.url); self.tap("notify"); self.see("通知没开成", "#library"); self.front.cut = ""; self.tap("notify"); expect(p.locator("[data-act=notify]")).to_have_count(0); expect(p.locator("#library")).not_to_contain_text("通知没开成")
+    def test_the_words_over_the_report_lead_to_themselves(self):
+        self.listen(); p = self.page; p.goto(self.url); self.send(); self.show("计划"); self.talk(); self.over("费用"); self.speak(1); self.over("人手"); self.speak(5); self.assertEqual(p.locator(".over .note.leads").count(), 0)
+        self.tap("stop"); pin = p.locator(".over .pin:not(.busy)").last; pin.wait_for(); (pin.tap if PHONE else pin.hover)(); said = p.locator(".over [data-act^=said]").first
+        if not PHONE: b = said.bounding_box(); p.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2, steps=5); p.wait_for_timeout(900)                         # from the pin to the words, and they are still there
+        self.only(5, said.inner_text().rstrip("。") + "。"); (said.tap if PHONE else said.click)(); f = p.locator(".edit textarea:visible"); f.wait_for(); self.only(5, f.input_value()); self.assertEqual(self.told(), [])
+        f.fill("五改过了"); self.tap("commit"); expect(p.locator(".edit textarea")).to_have_count(0); r = self.rows(); self.assertEqual((len(r), r[1]), (2, "五改过了")); self.only(1, r[0]); self.tap("send"); m = self.letter(); self.assertEqual([x.get("summary") or x["quote"] for x in m["items"]][1:], ["五改过了"])
     def test_an_approval_is_only_what_the_button_says(self):
         self.listen(); p = self.page; p.goto(self.url); self.send("上线计划", "--approve", "今晚上线"); self.show("上线计划"); self.see("今晚上线", "#workspace"); self.tap("approve"); self.back(); p.wait_for_selector("[data-act=approve]:visible"); self.later(); p.wait_for_timeout(1200); self.assertEqual(self.told(), [])
         self.tap("approve"); m = self.letter(); self.assertEqual([(x["kind"], x["summary"]) for x in m["items"]], [("approve", "批准：今晚上线")])
@@ -142,8 +191,9 @@ class Again(Talks):
         self.listen(); p = self.page; p.goto(self.url); self.asked("上线", ("day", "哪天上线？", "今天", "明天"), ("who", "谁来看？", "我", "同事"))
         self.tap("q"); self.tap("pick:0"); self.see("谁来看？", "#workspace"); p.wait_for_timeout(600); self.tap("step:0"); self.see("哪天上线？", "#workspace"); p.wait_for_timeout(600); self.tap("pick:1"); self.see("谁来看？", "#workspace"); p.wait_for_timeout(600); self.tap("skip"); self.see("已跳过", "#library")
         m = self.letter(); self.assertEqual(([(a["id"], a["choice"]) for a in m["answers"]], m["still_open"]), ([("day", "明天")], ["谁来看？"]))                         # changed on the way, and what was left open is said
-        p.wait_for_timeout(6000); self.tap("letter"); self.see("哪天上线？", "#workspace"); p.wait_for_timeout(600); self.tap("pick:0"); self.see("原来的回答会被覆盖", "#workspace"); p.wait_for_timeout(600); self.tap("keep"); expect(p.locator("[data-act=overwrite]")).to_have_count(0); self.later(); p.wait_for_timeout(800); self.assertEqual(len(self.told()), 1)          # thought better of it: nothing leaves
-        self.tap("pick:0"); p.wait_for_timeout(600); self.tap("overwrite"); expect(p.locator("[data-act=overwrite]")).to_have_count(0); n = self.letter(); self.assertEqual(([(a["id"], a["choice"]) for a in n["answers"]], n["replaces"]), ([("day", "今天")], m["id"])); self.assertEqual(len(self.told()), 2)
+        p.wait_for_timeout(6000); self.tap("letter"); self.see("哪天上线？", "#workspace"); p.wait_for_timeout(600); self.tap("pick:0"); f = client.folder(); self.see(f"原来的回答会被覆盖，并重新发给 {f} 里的 Claude Code。" if f else "原来的回答会被覆盖，并重新发给原来的 Claude Code。", "#workspace"); p.wait_for_timeout(600); self.tap("keep"); expect(p.locator("[data-act=overwrite]")).to_have_count(0); self.later(); p.wait_for_timeout(800); self.assertEqual(len(self.told()), 1)          # thought better of it: nothing leaves
+        self.command("name", "mini/clerk"); p.goto(self.url); self.tap("letter"); self.see("哪天上线？", "#workspace"); p.wait_for_timeout(600)                                    # it has a name by now
+        self.tap("pick:0"); self.see("并重新发给 mini/clerk。", "#workspace"); p.wait_for_timeout(600); self.tap("overwrite"); expect(p.locator("[data-act=overwrite]")).to_have_count(0); n = self.letter(); self.assertEqual(([(a["id"], a["choice"]) for a in n["answers"]], n["replaces"]), ([("day", "今天")], m["id"])); self.assertEqual(len(self.told()), 2)
     def test_what_is_done_is_found_seen_and_shared(self):
         self.listen(); p = self.page; p.goto(self.url); self.send(); self.show("计划"); self.talk(); self.over("人手"); self.speak(6); self.stop(); self.tap("send"); m = self.letter(); self.only(6, m["items"][0]["quote"]); self.see("计划", "#library")
         page = "<title>成品报告</title><h1>成品</h1><p>全部做完</p>"; self.command("send", self.file("f.html", page), "--final"); self.see("成品报告", "#library")
@@ -160,6 +210,15 @@ class Rescue(Talks):
         self.listen(); p = self.page; p.goto(self.url); self.send(); self.show("计划"); ssh = self.home / "ssh"; good = ssh.read_text(); self.addCleanup(ssh.write_text, good); self.talk(); self.speak(1); self.tap("discard"); p.wait_for_selector("[data-act=talk]:visible"); p.wait_for_timeout(800)
         ssh.write_text("#!/bin/sh\nexit 1\n"); self.talk(); self.speak(2); self.tap("stop"); p.wait_for_selector("[data-act=retry]:visible", timeout=60000); ssh.write_text(good); self.tap("check"); self.tap("retryDraft"); p.wait_for_selector("[data-act=send]:not([disabled]):visible", timeout=30000); p.wait_for_timeout(500); r = self.rows(); self.assertEqual(len(r), 1, r); self.only(2, r[0]); self.assertEqual(self.told(), [])         # the sound was kept; what was thrown away does not come back
         self.tap("delete:0"); p.wait_for_selector("[data-act=drop]:visible"); self.tap("drop"); p.wait_for_selector("[data-act=approve]:visible"); self.later(); p.wait_for_timeout(1000); self.assertEqual(self.told(), [])
+    def test_sound_that_comes_too_late_is_kept_and_said_and_holds_nothing_up(self):
+        """The phone was away for more than a week. What it still has is not taken any more, and it does not say that it was."""
+        self.listen(); p = self.page; p.goto(self.url); t = self.send(); self.show("计划"); asked = []; p.on("request", lambda r: "/api/chunk/" in r.url and asked.append(r.url)); lies = lambda: p.evaluate("new Promise(f => { const r = indexedDB.open('sound', 1); r.onsuccess = () => { const q = r.result.transaction('piece').objectStore('piece').count(); q.onsuccess = () => { r.result.close(); f(q.result) } } })")
+        cut = "(() => { const f = fetch; window.fetch = (u, o) => window.cut && String(u).includes('/api/chunk/') ? Promise.reject(new TypeError('cut')) : f(u, o); window.cut = true })()"          # in the page: WebKit lets what Playwright was to stop go through
+        p.evaluate(cut); self.talk(); self.speak(1); self.tap("stop"); p.wait_for_selector("[data-act=retry]:visible", timeout=60000); self.assertGreater(lies(), 0); self.sql("update musagetes.recording set shut = true, status = 'silent', work_at = null, sound_by = null, run = null"); self.wrong.clear()
+        p.goto(self.url); self.see("没转成文字", "#library"); p.locator("[data-act^='doc:']").first.click(); self.see("来得太晚"); self.assertEqual(p.locator("[data-act=retryDraft]:visible, [data-act=retry]:visible").count(), 0); self.assertGreater(lies(), 0); self.assertEqual(len(asked) > 0, True)
+        asked.clear(); p.goto(self.url); self.see("没转成文字", "#library"); p.evaluate("dispatchEvent(new Event('online'))"); p.wait_for_timeout(1500); self.assertEqual(asked, [])                                      # said once by the service, and not asked again
+        p.locator("[data-act^='doc:']").first.click(); self.see("来得太晚"); self.tap("more"); p.wait_for_selector("[data-act=stop]:not([disabled])"); p.wait_for_timeout(700); self.speak(3); self.tap("stop"); self.until(lambda: self.api("draft/" + t, method="GET")["stage"] == "ready", 40)                      # what they say now is not held up by it
+        p.wait_for_selector("[data-act=drop]:visible"); self.tap("drop"); p.wait_for_selector("[data-act=send]:not([disabled]):visible"); p.wait_for_timeout(500); self.only(3, self.rows()[0]); self.assertEqual(lies(), 0); self.assertEqual([w for w in self.wrong if not w.startswith("410 ")], []); self.wrong.clear()
     def test_a_page_that_is_gone_in_the_middle_loses_nothing(self):
         self.listen(); p = self.page; p.goto(self.url); t = self.send(); self.show("计划"); self.talk(); self.over("费用"); self.speak(4); p.goto("about:blank"); self.later(120, recording=("sound_by", "work_at")); self.until(lambda: self.api("draft/" + t, method="GET")["stage"] == "ready", 40); p.goto(self.url); self.see("计划", "#library"); self.page.locator("[data-act^='doc:']").first.click()
         there = p.locator("[data-act=send]:not([disabled]):visible"); on = p.locator("[data-act=check]:visible"); self.until(lambda: p.wait_for_timeout(1500) or on.count() and self.tap("check") or there.count() or self.later(40, recording=("sound_by", "work_at")))                                  # the page brought what it still had, and names a last piece that it never could keep
@@ -231,7 +290,7 @@ class Everybody(Talks):
     @classmethod
     def setUpClass(c):
         super().setUpClass(); c.google = Google.begin(codes={}); c.app, c.site = Lying.begin(root=c.home / "app"), Lying.begin(root=c.home / "site"); [c.addClassCleanup(s.shutdown) for s in (c.google, c.app, c.site)]; c.api_at, c.url = f"http://localhost:{c.port}", c.app.at + "/"; f = c.home / ".config/musagetes/config.json"
-        f.write_text(json.dumps({**json.loads(f.read_text()), "address": c.api_at, "front": c.app.at, "site": c.site.at, "sign_in": {"with": "openid", "name": "Google", "issuer": c.google.at, "client_id": "musagetes", "client_secret_command": "echo s3", "join": "anyone"}, "limits": {"speech_minutes": 60, "speech_minutes_a_day_for_all": 100, "reports": 20, "storage_mb": 50}}))
+        f.write_text(json.dumps({**json.loads(f.read_text()), "address": c.api_at, "front": c.app.at, "site": c.site.at, "contact": "privacy@example.com", "operator": "Example & Sons", "sign_in": {"with": "openid", "name": "Google", "issuer": c.google.at, "client_id": "musagetes", "client_secret_command": "echo s3", "join": "anyone"}, "limits": {"speech_minutes": 60, "speech_minutes_a_day_for_all": 100, "reports": 20, "storage_mb": 50}}))
         for what, s in (("front", c.app), ("site", c.site)): r = c.run_(what, str(s.root)); assert not r.returncode, r.stderr
         os.killpg(c.service.pid, 15); c.service.wait(20); c.serve()                                          # begins anew, now for everybody
     def setUp(self): super().setUp(); self.page.context.add_init_script(COPIES)
@@ -241,7 +300,7 @@ class Everybody(Talks):
         """From the app, which knows nobody yet, by way of Google and back to it."""
         p = self.page; p.wait_for_url(self.api_at + "/sign-in**"); self.press("用 Google 登录或注册"); p.wait_for_url(self.google.at + "/go**"); self.press(name); p.wait_for_url(self.url); self.assertLessEqual({w.split("?")[0] for w in self.wrong}, {f"401 {self.api_at}/api/home"}); self.wrong.clear()          # that it knows nobody is how the app learns to ask
     def connect(self, link, name="Claude Code"):
-        g = Program(link, name); self.addCleanup(g.back.shutdown); p = self.page; p.goto(g.page); self.see(f"让 {name} 往你的 Musagetes 里放东西？", "main"); self.press("同意"); p.wait_for_url(g.to + "**"); self.assertEqual(g.let_in(), 200); self.assertEqual(g.http("GET", g.u.path, Authorization="Bearer " + g.keys["access_token"])[0].status, 405); p.goto(self.url); return g
+        g = Program(link, name); self.addCleanup(g.back.shutdown); p = self.page; p.goto(g.page); self.see(f"允许 {name} 连接？", "main"); self.press("允许"); p.wait_for_url(g.to + "**"); self.assertEqual(g.let_in(), 200); self.assertEqual(g.http("GET", g.u.path, Authorization="Bearer " + g.keys["access_token"])[0].status, 405); p.goto(self.url); return g
     def letter(self, g, task):
         """The minute is over: the agent's program, which asks for the task every few seconds, has the letter."""
         end = time.time() + 30
@@ -253,17 +312,22 @@ class Everybody(Talks):
     def test_from_the_home_page_to_the_first_letter(self):
         p = self.page; p.goto(self.site.at + "/")
         for what, says in (("skill", self.site.at + "/skill.md"), ("mcp", self.api_at + "/mcp")): b = p.locator(f"[data-copy={what}]").last; b.tap() if PHONE else b.click(); self.assertIn(says, self.copied()[0])
-        self.assertIn(self.api_at + "/mcp", p.request.get(self.site.at + "/skill.md").text()); self.assertEqual(p.evaluate("(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode() } return [document.images.length, document.fonts.check('800 20px Disp')] })()"), [7, True]); self.press("Sign in"); self.register("anna"); self.see("连上你的第一个 agent"); self.tap("take:skill"); self.assertIn(self.site.at + "/skill.md", self.copied()[0]); self.tap("take:mcp"); link = self.copied()[0]
+        self.assertIn(self.api_at + "/mcp", p.request.get(self.site.at + "/skill.md").text()); self.assertEqual(p.evaluate("(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode() } return [document.images.length, document.fonts.check('800 20px Disp')] })()"), [7, True]); self.press("Sign in"); self.register("anna"); self.see("连上你的第一个 agent"); self.tap("take:mcp"); link = self.copied()[0]
         g = self.connect(link); self.assertEqual({t["name"] for t in g.say("tools/list")["tools"]}, {t["name"] for t in mcp.TOOLS}); self.see("暂时没有事情让你审批"); self.tap("notify"); p.wait_for_timeout(800)
         up = json.loads(g.words("upload_page")); r, b = g.http("POST", urllib.parse.urlsplit(up["url"]).path, REPORT.encode()); self.assertEqual(r.status, 200, b); t = g.tool("send_report", title="计划", page=up["page"], approve="今晚上线"); self.assertEqual(t["status"], "working"); self.see("计划", "#library"); self.until(lambda: any("fcm.googleapis.com" in a for a in self.far.asked))
         self.show("计划"); self.talk(); self.over("费用"); self.speak(1); self.over("人手"); self.speak(5); self.stop(); self.tap("send"); m = self.letter(g, t["taskId"]); a, b = m["items"]; self.assertEqual((m["from"], m["kind"], m["title"], a["block"]["path"], b["block"]["path"]), ("机主", "review", "计划", "#money", "#people")); self.only(1, a["quote"]); self.only(5, b["quote"])          # said over it, and not approved
         t = g.tool("ask_person", title="上线", questions=[{"id": "day", "text": "哪天上线？", "options": [{"label": "今天"}, {"label": "明天"}]}])["taskId"]; self.see("哪天上线？"); self.tap("q") if p.locator("[data-act='pick:1']:visible").count() == 0 else None; self.tap("pick:1"); m = self.letter(g, t); self.assertEqual([(a["id"], a["choice"]) for a in m["answers"]], [("day", "明天")])
         self.assertEqual({x["title"] for x in json.loads(g.words("list_sent"))}, {"计划", "上线"}); w = g.tool("wait_for_answer", id=t, after=m["id"]); self.assertEqual(w["status"], "working")                       # nothing more has come
+    def test_the_home_page_leads_to_what_is_kept_of_a_person(self):
+        p = self.page; p.goto(self.site.at + "/"); small = "[...document.querySelectorAll('main a, header a, footer .row a')].flatMap(a => [...a.getClientRects()].filter(r => r.width && r.height < 44).map(r => a.textContent + ' ' + r.height))"
+        self.assertEqual([x for x in p.evaluate(small) if "Privacy" in x], []); self.press("Privacy"); p.wait_for_url(self.site.at + "/privacy"); expect(p.get_by_role("heading", level=1)).to_have_text("Privacy"); expect(p.get_by_role("link", name="privacy@example.com").first).to_be_visible(); expect(p.get_by_text("run by Example & Sons.")).to_be_visible()
+        self.assertEqual(p.evaluate(small), []); self.assertEqual(p.evaluate("document.fonts.load('800 20px Disp').then(f => f.length)"), 1); self.assertLessEqual(p.evaluate("document.documentElement.scrollWidth - innerWidth"), 0); self.press("Musagetes"); p.wait_for_url(self.site.at + "/")
     def test_a_second_phone_somebody_else_and_an_agent_that_is_sent_away(self):
         p = self.page; p.goto(self.url); self.register("anna"); g = self.connect(self.api_at + "/mcp"); g.tool("ask_person", title="上线", questions=[{"text": "哪天上线？", "options": [{"label": "今天"}]}]); self.see("哪天上线？")
         def other(): x = self.browser.new_context(locale="zh-CN", viewport=p.viewport_size, has_touch=PHONE); self.addCleanup(x.close); x.set_default_timeout(8000); return x.new_page()
-        p.goto(self.api_at + "/connections"); self.press("添加手机或浏览器"); code = p.locator(".code").inner_text(); two = other(); two.goto(self.url); two.wait_for_url(self.api_at + "/sign-in**"); two.get_by_label("登录码").fill(code.lower()); self.press("进入", two); two.wait_for_url(self.url); expect(two.locator("#app")).to_contain_text("哪天上线？")
+        two = other(); two.goto(self.url); two.wait_for_url(self.api_at + "/sign-in**"); self.press("用 Google 登录或注册", two); two.wait_for_url(self.google.at + "/go**"); self.press("anna", two); two.wait_for_url(self.url); expect(two.locator("#app")).to_contain_text("哪天上线？")
         link = self.command("invite", "Berta").split()[-1]; b = other(); b.goto(link); self.press("进入", b); b.wait_for_url(self.url); expect(b.locator("#app")).to_contain_text("连上你的第一个 agent"); self.assertNotIn("上线", b.locator("body").inner_text())                                                     # another person sees nothing of it
         self.assertEqual(g.trade(grant_type="refresh_token", refresh_token=g.keys["refresh_token"]), 200); g.words("list_sent"); p.goto(self.api_at + "/connections"); row = p.locator("form.row", has_text="Claude Code").get_by_role("button"); row.tap() if PHONE else row.click(); expect(p.locator("form.row", has_text="Claude Code")).to_have_count(0); g.say("tools/list", status=401); self.assertEqual(g.trade(grant_type="refresh_token", refresh_token=g.keys["refresh_token"]), 400)
         self.assertEqual(g.http("GET", "/alive")[0].status, 200); p.goto(self.url); self.see("哪天上线？")                                              # what it asked stays with the person
+        self.tap("account"); p.wait_for_url(self.api_at + "/connections"); self.press("删除账号"); self.see("找不回来", "main"); self.press("取消"); self.press("删除账号"); self.press("全部删除"); self.see("账号已删除", "main"); self.press("回到首页"); self.wrong.clear(); self.register("anna"); self.see("连上你的第一个 agent"); self.assertNotIn("上线", p.locator("body").inner_text())
 if __name__ == "__main__": unittest.main()

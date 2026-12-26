@@ -1,0 +1,5 @@
+{
+ "name": "musagetes-connect-codex",
+ "version": "0.1.0",
+ "description": "Reminds you once when Musagetes is not connected here, or not in Claude Code on this computer"
+}

@@ -12,17 +12,26 @@ If they gave you this file, they want it set up. Do the next section once, on th
 
 ## Set up
 
-1. Connect the MCP server `{{API}}/mcp`. No key is needed: the first call opens the browser, where the person signs in or registers, and agrees.
+1. Fetch the script that connects every Claude Code and every Codex on this computer, read it, then run it. What is connected already stays as it is. It adds the MCP server `{{API}}/mcp`, this file as a skill, and a small plugin. The plugin reminds the person once when something is not connected; in Claude Code it also sends a question to their inbox, instead of opening it in the terminal, when they have not written in that session for five minutes.
 
-       claude mcp add --transport http --scope user musagetes {{API}}/mcp
-       codex mcp add musagetes --url {{API}}/mcp && codex mcp login musagetes
+       f=$(mktemp "${TMPDIR:-/tmp}/musagetes.XXXXXX") && curl -fsS {{SITE}}/connect.sh -o "$f" && echo "$f" && cat "$f"
 
-   Any other client that speaks MCP over HTTP and can sign in with OAuth takes the same address.
-2. Keep this file as a skill, so that every later session follows it. For Claude Code: `~/.claude/skills/musagetes/SKILL.md`. For Codex: `~/.agents/skills/musagetes/SKILL.md`. For another client: wherever it keeps
-   standing instructions. Its current version is always at {{SITE}}/skill.md.
-3. Call `ask_person` with one real question, or, if you have none, ask what they would like to see there first. Tell them in one line that it is in their inbox at {{APP}}.
+   The first line it prints is the file, the rest is the script. If the command failed, stop: nothing was fetched, and an older file is not to be run. When you have read it, run that very file:
 
-In Claude Code the tools may show only after a restart, or after `/mcp`. Say so instead of trying again and again.
+       sh "FILE"
+
+   Pass its last line on to the person: what was connected, which client still needs one sign-in, and that the next start of Codex asks once whether to trust a hook.
+   Then look for the client you run in on that line, with its folder: `CLAUDE_CONFIG_DIR` or `CODEX_HOME` if one is set, else `~/.claude` or `~/.codex`. Go on only if it stands after "connected" or "Connected before".
+   If it stands after "Not done" or "Left as it is", if it is missing, or if a command above failed, stop here: say what the line says, do not sign in, and ask nothing through Musagetes. The name may lead to somebody else's server. Another client that was connected does not count for yours.
+2. Sign in for that client, if it is not signed in yet; for a folder of its own, the line has the whole command. No key is needed: the browser opens, the person signs in or registers there, and agrees.
+
+       claude mcp login musagetes
+       codex mcp login musagetes
+
+   Any other client that speaks MCP over HTTP and can sign in with OAuth takes the address `{{API}}/mcp`; keep this file wherever it has its standing instructions. The current version is always at {{SITE}}/skill.md.
+3. When the tools are there, call `ask_person` with one real question, or, if you have none, ask what they would like to see there first. Tell them in one line that it is in their inbox at {{APP}}.
+
+Sessions that were open before this may see the tools only after a restart, Claude Code also after `/mcp`. Say so instead of trying again and again.
 
 ## What goes there
 
@@ -38,7 +47,8 @@ Then tell them in one line what you sent, and go on with other work or end your 
 
 ## What comes back
 
-- Claude Code wakes up by itself when the answer is there. Codex gets it while it waits in `wait_for_answer`, or in its next turn. `list_sent` shows what is still open, also after a restart.
+- Claude Code wakes up by itself when the answer is there. Codex does not: it gets the answer while it waits in `wait_for_answer`, 45 seconds a call at most, or when it calls that tool in a later turn. So in Codex, look with `list_sent` at the start of each turn while something is open, and tell the person that a word from them makes you look.
+- `list_sent` shows what you sent, also after a restart: `answered` says that a letter is there, `collected` that it was fetched. It does not hold the answer. For one that is answered and not collected, call `wait_for_answer` with its `id`.
 - `quote` is speech as it was recognised: expect misheard words. `block` is the passage they were at when they said it, `tapped` what they touched.
 - Only `kind: approve`, or words that plainly approve one thing you can name, is an approval, and of that thing alone. Silence is none, and neither is `no_comment`.
 - Do what is clear. Ask again before an act that cannot be undone when the words leave anything open.

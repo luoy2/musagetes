@@ -12,8 +12,12 @@ operators after two bad rounds in a row, and tells them again when it is over.
 | recordings | 5 minutes without sound and not closed, 10 minutes in transcription, or failed and left for 10 minutes |
 | the token of this computer (new program) | the service refuses it: no session gets an answer. Told in the first round, not the second |
 | the disk | less than 10 GiB free |
+| shared memory of the Mac | 26 of its 32 pieces are taken. Every Postgres takes one, and a test that was cut off leaves its own behind (`ipcs -ma`) |
 | the hourly copy | the newest one is older than 130 minutes, or there is none |
+| the service in the cloud | `/health` does not answer or says that something is late; an alarm of `cloud/watch.yaml` is on, or there is none. Told in the first round, not the second: an alarm has counted for minutes before it is on. It is over when it says OK. One that came and went between two rounds is not seen |
+| what the cloud costs | told once a month at $80 and once at $130. Said to be broken when Amazon's sum is still 0 after the fourth |
 
+Each of these is good, bad or unknown. What cannot be read in a round is unknown: it stays as it was, that round does not count, and nothing else is hidden by it. The run is written down with `unread`.
 An outage is repeated every 6 hours. One letter, tap or recording is named once. Messages carry ids and times, never what was said.
 
 With `weekly` in the host file it also sends one reminder in the first round after 9 on Monday, to those named there. It goes out
@@ -22,6 +26,9 @@ once, later under the same id if it could not be sent. A Mac that is off all Mon
 It knows both programs. Where `/health` answers with `ok` or `overdue`, the data is in the database: `/health` reports the
 minute job and the backup, and the old folder is no longer read. Letters and recordings are then not watched
 here: the new service itself tells the phone about a letter that stays unread; a recording that is stuck is not covered yet.
+
+The two about the cloud need `cloud` in the host file: the address, and an `aws` command with a role that only looks. The costs are read once a day: Amazon's own sum
+from its budget, the database for a whole month, and the speech by the minutes that the service writes into its log once an hour.
 
 Limits are in `config.json`. What belongs to one computer (addresses, folders, the command that sends a message) is in
 `~/.config/musagetes/monitor.json`; `host.example.json` shows it.
@@ -51,6 +58,10 @@ To go back to a copy of the old folder: stop the service, move the folder aside,
 
     monitor/restore.sh ~/.local/state/musagetes-backup/hourly/<time>Z
     monitor/restore.sh --back <time>
+
+What was deleted for good since that copy is deleted from it again. Before the service stops, the script says how many rows, recordings, accounts and connections that are, and ends; the same command with `yes` goes on. When the database in use
+cannot say any more what was deleted, it ends as well; `anyway` goes on, and then all of that is there again.
+Nothing leaves by itself afterwards. `taken back before leaving` counts what was waiting to be sent when the copy was made: the person gives it again. `letters not told again` were read, taken back or replaced since.
 
 The second line goes away from it again, to the time that the restore named at its end; without a time it lists them. The first
 reads the copy into a database beside the one in use, checks that every stored file is there, and only then stops the service,

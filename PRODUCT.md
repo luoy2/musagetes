@@ -43,12 +43,15 @@ Open source under the MIT licence, and free. Anyone can run it themselves; a hos
 
 - Agents run in Claude Code and Codex sessions on the person's computer, which the phone reaches over Tailscale; or anywhere, with a service that has
   an address of its own.
+- The app, the sign-in pages and the notices speak Chinese to a browser that asks for Chinese first, and English to every other. Only our own words change: what a person, an agent or a report says stays as it is, and so does what agents are told. `words.js` holds both.
 - Speech is mostly Chinese with English terms. Phones are used in both orientations.
 - The person's words are ready to be checked about a second after they stop. They can leave; a notification says so, or
   that it could not be read or nothing was understood.
 - A stop is a pause: they stay where they are in the report,
   talk on as often as they like, and leave when they send. What was said is written down meanwhile, and they may go to something else without waiting. Until all of it has arrived the sound is kept on the phone: a page that was closed, or was without a network, hands it over
   when it is opened again. A recording that is thrown away is deleted there too.
+  What they delete before sending is gone for good ten minutes after the last change: its words everywhere, and its seconds in the sound. What was in a letter stays, also when it was taken back.
+  If part of a recording has not arrived, this waits for it for a week. Sound that comes later is not taken: the phone says so and keeps it until they throw it away.
 
 ## Capabilities and Constraints
 
@@ -57,7 +60,7 @@ while the person talks (over a report and in every text field) and heard by the 
 "no comment", taking a tap back within seconds, changing what was sent, finished work kept in the same list, letters that wake the sending
 session, decision records, and plugins for both clients.
 
-- Every question also offers "I need more context（Agent 会发送一个审阅稿）" and "其他". The first
+- Every question also offers "I need more context", which has a mark of its own because it sends work back, and "Something else". The first
   sends the question back: the agent answers with a report that explains the background, and the person decides by talking over it.
 - An approval exists only when the agent named one act and the person pressed the button that names it, or said it.
 

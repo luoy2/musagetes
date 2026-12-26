@@ -13,6 +13,11 @@
       "name": "musagetes-connect",
       "source": "./connect",
       "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal"
+    },
+    {
+      "name": "musagetes-connect-codex",
+      "source": "./connect/codex",
+      "description": "For Codex: reminds you once when Musagetes is not connected"
     }
   ],
   "description": "Musagetes: conduct your agents from your phone"

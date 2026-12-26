@@ -1,7 +1,8 @@
 """What always has to be true, tried on many made-up cases: what is said, where, and what the person does in any order. Run with .venv/bin/python -m unittest test_random
 A case that fails is made as small as it can be and kept in EXAMPLES, and tried first the next time, on every branch."""
-import copy, itertools, json, os, unittest, uuid
+import copy, itertools, json, os, time, unittest, uuid
 from pathlib import Path
+from unittest import mock
 from hypothesis import HealthCheck, given, settings, strategies as st
 from hypothesis.database import DirectoryBasedExampleDatabase
 import rules, test_flow
@@ -20,6 +21,15 @@ def talk(d, most=6):
         for w, sign, rest, long in d(st.lists(st.tuples(WORDS, SIGNS, st.floats(0, 1.5), st.floats(.05, .6)), min_size=1, max_size=12)): t += rest; ws.append([round(t, 2), round(t + long, 2), w]); t += long; text += w + (sign if signs else "")
         out.append({"start": ws[0][0], "end": ws[-1][1], "text": text, "words": ws if d(st.integers(0, 5)) else [], "definite": True}); t = ws[-1][1]
     return out
+ENGLISH = st.sampled_from(["Cut", "it", "OK", "3.5", "a.b", "the title", "v2", "Mr.", "now"]); STOPS = st.sampled_from([" ", " ", " ", ". ", "! ", "? ", ", ", "... ", '." '])
+@st.composite
+def english(d, most=4):
+    out, t = [], 0
+    for _ in range(d(st.integers(1, most))):
+        ws, text = [], ""; t += d(st.floats(0, 4))
+        for w, sign, rest, long in d(st.lists(st.tuples(ENGLISH, STOPS, st.floats(0, 1.5), st.floats(.05, .6)), min_size=1, max_size=10)): t += rest; ws.append([round(t, 2), round(t + long, 2), w]); t += long; text += w + sign
+        out.append({"start": ws[0][0], "end": ws[-1][1], "text": text.strip(), "words": ws if d(st.integers(0, 5)) else [], "definite": True}); t = ws[-1][1]
+    return out
 BLOCKS = {b: b * 3 for b in "abcd"}
 @st.composite
 def eyes(d, to=60000):
@@ -35,6 +45,16 @@ class Said(unittest.TestCase):
         said = cut(us); self.assertEqual(bare("".join(s["text"] for s in said)), bare("".join(u["text"] for u in us))); rows = rules.said_rows(said, log)
         self.assertEqual(bare("".join(r["quote"] for r in rows)), bare("".join(u["text"] for u in us))); self.assertTrue(all(a["start"] <= b["start"] for a, b in zip(rows, rows[1:])))
         self.assertEqual([r for r in rows if r.get("kind", "note") != "note"], [])                                              # "批准" is a word like any other
+    @tries(400)
+    @given(english(), eyes())
+    def test_english_loses_no_word_and_no_two_stick_together(self, us, log):
+        said = cut(us); rows = rules.said_rows(said, log); self.assertEqual(" ".join(r["quote"] for r in rows).split(), " ".join(u["text"] for u in us).split()); self.assertTrue(all(a["start"] <= b["start"] for a, b in zip(said, said[1:])))
+        self.assertTrue(all(len(rules.sentences(u)) == 1 for u in us if not u["words"]))
+    @tries(400)
+    @given(talk(), eyes())
+    def test_with_chinese_in_it_nothing_of_the_rules_for_english_counts(self, us, log):
+        us = [{**u, "text": "改" + u["text"], "words": [[u["start"], u["start"], "改"], *u["words"]] if u["words"] else []} for u in us]; said = cut(us); rows = rules.said_rows(said, log)
+        with mock.patch.object(rules, "english_stops", lambda t: [t]), mock.patch.object(rules, "together", lambda xs: "".join(x["text"] for x in xs)): self.assertEqual((cut(us), [r for r in rows if rules.HAN.search(r["quote"])]), (said, [r for r in rules.said_rows(said, log) if rules.HAN.search(r["quote"])]))
     @tries(400)
     @given(talk(3), st.data())
     def test_half_a_sentence_has_all_its_words_too(self, us, data):
@@ -142,4 +162,55 @@ class Sound(test_flow.Sound):
         self.tid = self.report(); self.begin(); self.pieces(ps, [*order, *again]); self.assertEqual(self.post("finish/" + self.s, {"pieces": n})["missing"], sorted(lost))
         if lost: test_flow.sql("update recording set sound_by = now() where id = %s", self.s)
         self.wait(); m = self.send(); self.assertEqual((m.get("sound_missing", 0), "".join(test_flow.words(m))), (len(lost), "".join(f"{k}。" for k in range(8) if k // 2 not in lost)))
+    @tries(40)
+    @given(st.data())
+    def test_every_piece_is_listened_to_whatever_happens_to_the_worker(self, data):
+        """The pieces come in any order and at any step of the worker. The database is away before or after a step, another worker takes over, the worker dies, ffmpeg is stopped. In the end every piece was listened to, and every word stands on the check page or in the letter."""
+        store, worker, listen, sql = test_flow.store, test_flow.worker, test_flow.listen, test_flow.sql; ps = self.ps = getattr(self, "ps", None) or test_flow.tones(8); n = len(ps)
+        left = [0, *data.draw(st.permutations(range(1, n)))] if data.draw(st.integers(0, 4)) else list(data.draw(st.permutations(range(n)))); first = data.draw(st.integers(1, n));       # without the beginning nothing can be read
+        send = data.draw(st.booleans()); step = itertools.count()
+        plan = data.draw(st.dictionaries(st.integers(0, 40), st.sampled_from(["piece", "piece", "piece", "before", "after", "taken", "dead", "ffmpeg"]), min_size=1, max_size=6)); broken = []; steps = {"claim", "state", "sound", "over_hole", "keep", "tell_live", "asked", "said_all", "file_sound", "let_go"}; over = listen.over
+        def give():
+            if left: self.pieces(ps, [left.pop(0)])
+        class Store:
+            def __getattr__(_, name):
+                real = getattr(store, name)
+                if name not in steps: return real
+                def do(*a, **kw):
+                    what = plan.pop(next(step), None)
+                    if what == "piece": give()
+                    if what == "ffmpeg": broken.append(1)
+                    if what == "dead": raise worker.Over
+                    if what == "taken": sql("update recording set run = gen_random_uuid(), work_at = now() where id = %s and run is not null", self.s)
+                    if what == "before": raise store.Down("away")
+                    got = real(*a, **kw)
+                    if what == "after": raise store.Down("away")
+                    return got
+                return do
+        def ended(code, *a, **kw):
+            if broken: broken.pop(); code = -9
+            return over(code, *a, **kw)
+        def settle():
+            """Until nothing is left to do. A worker that is gone is followed by the next one at once."""
+            for _ in range(600):
+                time.sleep(.05)
+                sql("update recording set sound_by = now() where id = %s and status = 'stopped' and sound_by > now()", self.s)
+                if worker.BUSY: continue
+                st_, at = sql("select status, work_at is not null from recording where id = %s", self.s)[0]
+                if not at and st_ != "stopped": return st_
+                sql("update recording set work_at = now() where id = %s", self.s); test_flow.clock.second(); store.wake(test_flow.web.PERSON, self.s)
+            self.fail(("never", sql("select status, tries, used from recording where id = %s", self.s)))
+        def finish(): self.post("finish/" + self.s, {"pieces": n}); return settle()
+        self.tid = self.report(); self.begin(); told = ""
+        with mock.patch.object(worker, "store", Store()), mock.patch.object(listen, "over", ended):
+            for _ in range(first): give()
+            now = finish()
+            if send and now == "heard" and self.draft()["items"]: told = json.dumps(self.send()["items"], ensure_ascii=False)
+            while left: give()
+            now = finish()
+            for _ in range(4):
+                if now != "failed": break
+                self.post("retry/" + self.tid); now = settle()
+        self.assertEqual(sql("select used @> int4range(0, %s), filed from recording where id = %s", n, self.s), [(True, n)]); told += "".join(i["quote"] for i in self.draft()["items"])
+        self.assertEqual([k for k in range(8) if f"{k}。" not in told], [])
 for x in [x for x in dir(test_flow.Sound) if x.startswith("test_")]: setattr(Sound, x, None)                                          # only its tools

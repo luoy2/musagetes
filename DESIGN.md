@@ -17,7 +17,7 @@ Black, white and grey.
 - **One list, no tabs**: what waits stands at the top in bold, what is done always goes on below it, by day like
   conversations, back to the first one. Each has a tag, 问卷 or Artifact, never another. One field searches titles and words, the two
   tags filter, both for the whole list. A search that finds nothing says so and leads back.
-- **Lists follow the Codex sidebar**: light group names, one line per item (two on a phone), the tag at the right, a
+- **Lists follow the Codex sidebar**: dates as the only group names, one line per item (two on a phone), the tag at the right, a
   soft grey block for what is selected.
 - **From 1100 pixels on, and on an open iPhone Duo held wide, the list stays at the left** and what is open stands at the right. The first
   task is already open there and the next one follows after sending, so nothing has to be started. Below
@@ -50,8 +50,8 @@ Black, white and grey.
   place; in one column 「原文」 at the top opens it, and back leads to the remark they were at. Where it is lost, the words stand alone.
 - **An answered questionnaire stands there as it was asked**: every
   question that was answered with its background, all choices and theirs marked, one below the other. Choosing again there asks once, at the bottom, and names the
-  session. Nothing is stored before 「覆盖并重发」; 「取消」 marks the old choice
-  again. An answer that is taken back leaves its question there, to be chosen again. Within the minute in which nothing was told yet a tap still counts at once. Where the questions are lost, the words stand alone.
+  session: by its name, else by its folder and program, never by a number. Nothing is stored before 「覆盖并重发」; 「取消」 marks the old choice
+  again, and own words that were not sent stand in their field when they come back. An answer that is taken back leaves its question there, to be chosen again. Within the minute in which nothing was told yet a tap still counts at once. Where the questions are lost, the words stand alone.
 - **While they talk, a red frame stands around the block their words are tied to**: light while it follows, full while they speak.
   It holds from the first sound, long before a word is recognized: on
   the block under the mouse; without a mouse, or once it has left the report, on the one slightly above the middle. While the mouse or the
@@ -69,20 +69,26 @@ Black, white and grey.
 - **Half a report is never taken for a whole one** (one came to a phone only in part and looked finished). No browser says that a connection broke, so
   after eight seconds 「报告没加载完」 stands at the bottom with a way to try again; coming back to the app tries by itself. Until it is whole nobody records over it or approves it.
 - **Nothing is drawn into a report**. The frame, the circles, the pins and the ring of a
-  tap lie in a layer over it. Only the pins take a touch. The report only says where its blocks are, and stays letter by letter as it was sent.
+  tap lie in a layer over it. Only the pins take a touch, and after a stop the words that a pin
+  shows: a tap on them opens the check page at that very sentence, ready to be changed. With a mouse there is time to get from the pin to them. The report only says where its blocks are, and stays letter by letter as it was sent.
 - **A swipe goes back** to the question or report before, also after it was sent, to choose again. A swipe
   the other way goes on. In a questionnaire an answered step of the line above the question leads back to it too; after choosing again they are where they were. The line stays thin, a finger has 44 pixels. The list at the left folds away with one button and stays as it was left.
 - **Working is a small figure that sorts itself**, with a word that changes (Tidying, Marbling, Jiggling…). With reduced motion
-  it says 正在转写 and stands still.
+  it says 处理中 and stands still. In the list it is three dots that hop, beside the tag, and no word; what is ready to be sent has no mark of its own.
 - **Sending is a mark, never words**: the three dots of the working figure join into a check, in under half
   a second when something follows, a little over one when all is done. It runs when the service has the answer. A tap skips it. Screen readers hear 已发送. What was sent is found below what waits.
+- **Two languages, one layout.** English is longer: `test_words.py` looks at every page in English on five sizes, and nothing may be cut, stand outside or stay Chinese. A new sentence is written as say`…` in Chinese and gets its English in `words.js`.
+- **More context is no option like the others**: an open book in place of the circle, and larger than 「其他，我来说」 below it.
+- **Signing in is one button with the mark of the provider**, where anybody may come in with an account they have. A code is asked for only by who came with a link, or where there is no such account.
+- **Letting an agent in** is built like the consent page of Supabase: who asks, for whom, what it may do and what it does not see, one button, 「取消」, and where it leads. No field.
+- **Both languages say the thing, neither translates the other.** A sentence is written as somebody would say it there.
 - **An empty list is a window**: the light of a window
   on a wall, slanted by the hour, in the greys of the interface, and one short story in the interface's own type. `scenes.js`
-  holds 103 lights, each with the shadow of one real thing that moves slowly, never an icon, and the two lines that belong to
-  that thing (at least 100 of each, one to one). The hero of a story is an agent; nobody is "he" or "she".
+  holds 95 lights, each with the shadow of one real thing that moves slowly, never an icon, and the two lines that belong to
+  that thing, in both languages (at least 90 by day and by night, one to one). The hero is always "Agent", never a name of its own; sometimes "you" come in too. Nobody is "he" or "she".
   They come in random order, none twice before all were seen, and some only at night. A tap turns to the next, and so do 45
   seconds. `node check_scenes.js` holds the count and the pairs. It is the one place for words that only cheer.
-- **Who has no agent yet sees what to give one**, in the place of the window: one heading, 「复制 skill」 and the MCP address. No search, no list. It goes by itself when the first agent is connected.
+- **Who has no agent yet sees what to give one**, in the place of the window: one heading and 「复制 MCP 地址」: how to use it comes with the connection. No search, no list. It goes by itself when the first agent is connected.
 - **No text that adds nothing**: no "all done", no totals, no zero counts, no title above a list that explains itself.
 - **Both orientations are first class.** Landscape puts the question left and the options right. Checked at 393×780, 951×587,
   1440×900 and 1728×1000, light and dark. On a phone nothing tappable is smaller than 44 pixels.
@@ -101,3 +107,4 @@ Black, white and grey.
 - The figures come in several kinds. They work with windows that count what is unread, and hold up questions that can be answered there.
 - What it shows of the product is recorded from the product, with made-up content, and recorded again when the product looks different. No number is claimed.
 - Words, figures and movement come first, the recordings last and only when they are near. Without movement each scene stands as a picture.
+- `site/privacy.html` looks the same, without figures. It says only what the program does: who changes what is stored, for how long, or who gets it, changes the page in the same commit.

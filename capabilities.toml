@@ -2,11 +2,11 @@
 # capabilities.py checks it, the service refuses requests that are not entered here, and the chains are what is tested end to end.
 
 [chains]
-"提问到决定" = ["ask", "notify", "find", "answer", "dictate", "undo", "listen", "read"]
-"审阅到答复" = ["send", "notify", "find", "open", "talk", "frame", "live", "pause", "mark", "place", "verdict", "undo", "listen", "read", "snapshot"]
+"提问到决定" = ["ask", "notify", "find", "answer", "dictate", "undo", "listen", "read", "tongue"]
+"审阅到答复" = ["send", "notify", "find", "open", "talk", "frame", "live", "pause", "mark", "wipe", "place", "verdict", "undo", "listen", "read", "snapshot"]
 "回头再看，再答一次" = ["find", "open", "share", "answer", "verdict", "listen", "read"]
 "会话往来" = ["mesh-find", "mesh-send", "listen", "read"]
-"注册，连上 Agent，收到第一封回信" = ["signup", "login", "notify", "find", "send", "talk", "verdict", "ask", "answer", "listen", "read"]
+"注册，连上 Agent，收到第一封回信" = ["signup", "login", "everywhere", "forget", "notify", "find", "send", "talk", "verdict", "ask", "answer", "listen", "read"]
 
 # ---------- what is put before the person ----------
 [ask]
@@ -62,7 +62,7 @@ entries = ["frame marks", "frame mouse", "frame aim", "frame away", "frame voice
 [mark]
 name = "改、删、补说过的话"
 state = "live"
-entries = ["GET /api/draft/*", "POST /api/edit/*", "button check", "button edit", "button commit", "button delete", "button add", "frame clip", "report clip"]
+entries = ["GET /api/draft/*", "POST /api/edit/*", "button check", "button said", "button edit", "button commit", "button delete", "button add", "frame clip", "report clip"]
 
 [place]
 name = "把说过的一句话换到另一段"
@@ -127,10 +127,29 @@ name = "登录，并连上自己的 Agent"
 state = "live"
 entries = ["GET /sign-in", "POST /enter", "GET /leave", "GET /signed-in", "command invite", "GET /connect", "POST /connect", "GET /connections", "POST /connections", "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-authorization-server", "POST /register", "POST /token", "GET /mcp", "button take", "site skill", "site mcp"]
 
+[everywhere]
+name = "装一次，这台电脑上的 Agent 都连上"
+state = "live"
+
 [signup]
 name = "第一次来就有自己的账号"
 state = "live"
 entries = ["GET /leave", "GET /signed-in"]
+
+[forget]
+name = "删除自己的账号，连同里面的一切"
+state = "live"
+entries = ["button account", "POST /connections"]
+
+[wipe]
+name = "发送前删掉或改掉的话真的删掉，整句删掉的那几秒声音也没有了"
+state = "live"
+entries = ["timer minute", "timer work", "button drop"]
+
+[tongue]
+name = "应用、登录页和通知跟着用户的语言，中文或英文"
+state = "live"
+entries = ["GET /words.js"]
 
 # ---------- what keeps it running: no ability, but nobody may take it for something forgotten ----------
 [engineering.start]

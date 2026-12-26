@@ -1,15 +1,16 @@
 """People who sign in, and agents that come by the MCP address: real requests over HTTP on a throwaway database. Two people who are strangers to each other. Run with .venv/bin/python -m unittest test_hosted"""
-import base64, hashlib, http.client, json, os, re, secrets, tempfile, threading, time, unittest, urllib.parse, uuid
+import base64, contextlib, hashlib, http.client, io, json, os, re, secrets, socket, tempfile, threading, time, unittest, urllib.parse, uuid
 from pathlib import Path
 from unittest import mock
 import test_flow as T
 from test_flow import sql
 import accounts, config, mcp, store, web, worker
 A = "https://inbox.example"; HERE = "http://localhost:4711/callback"; V = mcp.NEW; TASKS = {mcp.META + "clientCapabilities": {"extensions": {mcp.TASKS: {}}}}
+LOG = web.H.log_message                                                                       # test_flow puts a silent one in its place
 def setUpModule(): T.setUpModule(); (T.TMP / "config.json").write_text(json.dumps({"address": A, "sign_in": {"with": "code"}}))
 def tearDownModule(): T.tearDownModule()
 def ask(method, path, body=None, **h):
-    c = http.client.HTTPConnection("127.0.0.1", T.SERVER.server_port, timeout=60); c.request(method, path, body, {k.replace("_", "-"): v for k, v in h.items()}); r = c.getresponse(); b = r.read(); c.close(); return r, b
+    c = http.client.HTTPConnection("127.0.0.1", T.SERVER.server_port, timeout=60); c.request(method, path, body, {"Accept-Language": "zh-CN", **{k.replace("_", "-"): v for k, v in h.items()}}); r = c.getresponse(); b = r.read(); c.close(); return r, b
 class Person:
     """A browser that has signed in with an invitation."""
     def __init__(self, name):
@@ -57,6 +58,8 @@ class Hosted(unittest.TestCase):
         self.a.api(f"save/{i}/a", {"choice": "明天"}); self.assertEqual(g.task(i)["status"], "working"); due(); d = g.task(i); self.assertEqual(d["status"], "completed"); l = letter(d["result"]); self.assertEqual((l["kind"], l["from"]), ("answers", "机主")); self.assertIn("明天", json.dumps(l, ensure_ascii=False))
         self.assertEqual(g.task(i)["result"], d["result"]); self.assertEqual(sql("select count(*) from message where todo_id = %s and read_at is not null", i)[0][0], 1)              # it ended, and says the same for ever
         w = g.tool("wait_for_answer", id=i, after=l["id"]); self.assertEqual(w["status"], "working"); self.a.api(f"save/{i}/a", {"choice": "今天"}); due(); n = letter(g.task(w["taskId"])["result"]); self.assertIn("今天", json.dumps(n, ensure_ascii=False)); self.assertNotEqual(n["id"], l["id"])
+    def test_an_agent_by_link_has_no_folder_and_is_told_by_the_name_of_its_connection(self):
+        i = Agent(self.a).ask()["taskId"]; self.a.api(f"save/{i}/a", {"choice": "明天"}); due(); self.assertEqual(next(l["asker"] for l in self.a.api("home")["letters"] if l["todo"] == i), {"folder": None, "program": "我的电脑"})
     def test_the_way_of_speaking_before_with_a_call_that_is_held(self):
         g = Agent(self.a); r = g.say("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x"}}, False)["result"]; self.assertEqual(r["protocolVersion"], "2025-06-18"); self.assertTrue(g.head.getheader("Mcp-Session-Id")); self.assertLess(len(r["instructions"]), 4096)
         self.assertEqual(len(g.say("tools/list", {}, False)["result"]["tools"]), 5); i = re.search(r"id ([0-9a-f]{32})", words(g.ask(False)))[1]
@@ -114,7 +117,7 @@ class Hosted(unittest.TestCase):
     def test_a_yes_belongs_to_the_page_that_was_shown(self):
         g = Agent(self.a); f = g.fields(); post = lambda who=self.a, **kw: who.form("/connect", {**f, "do": "yes", "name": "x", **kw})[0]
         self.assertEqual(self.a.form("/connect", {**f, "do": "yes"}, Origin="https://evil.example")[0].status, 403); self.assertEqual(post(redirect_uri="https://agent.example/back").status, 400); self.assertEqual(post(who=self.b).status, 400); self.assertEqual(post(proof="").status, 400); self.assertIn("access_denied", post(do="no").getheader("Location"))
-        self.assertEqual(post(renews=self.a.who.device).status, 400); self.assertEqual(post(renews=self.b.who.device).status, 400); r, b = self.a.get("/connect?" + urllib.parse.urlencode(g.q)); self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy")); self.assertNotIn(b"<script", b)
+        self.assertEqual(post(renews=self.a.who.device).status, 400); self.assertEqual(post(renews=self.b.who.device).status, 400); r, b = self.a.get("/connect?" + urllib.parse.urlencode(g.q)); self.assertIn("frame-ancestors 'none'", r.getheader("Content-Security-Policy")); self.assertNotIn(b"<script", b); [self.assertIn(x, b.decode()) for x in ("连接？</h1>", self.a.name, "给你发问卷和报告", "只看得到你对这些的答复", "允许后回到")]
         self.assertEqual(ask("GET", "/connect?" + urllib.parse.urlencode(g.q))[0].getheader("Location").split("?")[0], "/sign-in")
     def test_a_code_and_a_key_that_come_twice(self):
         g = Agent(self.a); works = lambda k: ask("POST", "/mcp", "{}", Authorization="Bearer " + k["access_token"])[0].status != 401
@@ -126,6 +129,23 @@ class Hosted(unittest.TestCase):
         g = Agent(self.a); i = g.ask(False); self.assertIn("我的电脑", self.a.get("/connections")[1].decode()); i = re.search(r"id ([0-9a-f]{32})", words(i))[1]; self.assertEqual(self.a.form("/connections", {"end": a_device(g)}, Origin="https://evil.example")[0].status, 403); self.a.form("/connections", {"end": a_device(g)})
         self.assertEqual(ask("POST", "/mcp", "{}", Authorization="Bearer " + g.keys["access_token"])[0].status, 401); self.assertEqual(g.refresh()[0], 400); self.assertEqual(len(self.a.api("home")["surveys"]), 1)                    # the question is still theirs
         self.a.form("/connections", {"end": self.a.who.device}); self.assertEqual(self.a.get("/api/home")[0].status, 401)
+    def test_an_account_goes_with_all_that_is_in_it(self):
+        g, h = Agent(self.a), Agent(self.b); i = g.ask()["taskId"]; r = g.tool("send_report", title="私事", html="<p>私事</p>")["taskId"]; h.ask(); up = json.loads(words(g.tool("upload_page"))); ask("POST", up["url"][len(A):], b"<p>never sent</p>"); me = self.a.who.person; s = store.start(self.a.who, r, None, None); self.a.api(f"save/{i}/a", {"choice": "明天"}); keys = [x for x, in sql("select key from file where person_id = %s", me)]; self.assertTrue(all(store.files.path(k).exists() for k in keys) and keys)
+        sql("insert into used (person_id, sound) values (%s, 700) on conflict (person_id, day) do update set sound = 700", me); sql("insert into used (person_id, day, sound) values (%s, current_date - 1, 900)", me); paid = lambda: sql("select sound_today() as n")[0][0]; before = paid(); tables = [x for x, in sql("select table_name from information_schema.columns where table_schema = 'musagetes' and column_name = 'person_id'")]
+        self.assertIn("/connections", self.a.api("home")["account"]); self.assertEqual(self.a.form("/connections", {"do": "forget"}, Origin="https://evil.example")[0].status, 403); b = self.a.form("/connections", {"do": "delete"})[1].decode(); self.assertIn("找不回来", b); self.assertIn(self.a.name, b); yes = {"do": "forget", "proof": re.search(r'name="proof" value="([^"]+)"', b)[1]}; self.assertEqual(self.a.get("/api/home")[0].status, 200)                      # asked, and nothing done yet
+        w, b = self.a.form("/connections", yes); self.assertEqual(w.status, 200); self.assertIn("账号已删除", b.decode()); self.assertIn("Max-Age=0", w.getheader("Set-Cookie")); self.assertEqual(self.a.get("/api/home")[0].status, 401); self.assertEqual(ask("POST", "/mcp", "{}", Authorization="Bearer " + g.keys["access_token"])[0].status, 401); self.assertEqual(g.refresh()[0], 400)
+        self.assertEqual({t: n for t in tables if (n := sql(f"select count(*) as n from {t} where person_id = %s", me)[0][0])}, {"file": len(keys)}); store.sweep_files(); self.assertEqual(sql("select key from file where person_id = %s", me), [(up["page"],)]); self.assertTrue(store.files.path(up["page"]).exists())
+        sql("update file set drop_at = drop_at - interval '11 min' where person_id = %s", me); store.sweep_files(); self.assertEqual(sql("select count(*) as n from file where person_id = %s", me)[0][0], 0); self.assertFalse([k for k in keys if store.files.path(k).exists()])
+        self.assertEqual(paid(), before); self.assertEqual(len(self.b.api("home")["surveys"]), 1); self.assertEqual(self.a.form("/connections", yes)[0].status, 401)                                 # what was paid for counts on, the other one keeps all, and a second tap finds nobody
+    def test_a_tap_on_a_page_of_somebody_else_deletes_nobody(self):
+        page = lambda p: re.search(r'name="proof" value="([^"]+)"', p.form("/connections", {"do": "delete"})[1].decode())[1]; mine = page(self.a); there = lambda: sql("select count(*) from person where id = any(%s)", [self.a.who.person, self.b.who.person])[0][0]; again = Person(self.a.name)
+        for who, q in ((self.b, {"proof": mine}), (again, {"proof": mine}), (self.a, {}), (self.a, {"proof": mine[:-2] + "xx"}), (self.a, {"proof": accounts.signed("agree", [self.a.who.person, self.a.who.device], 300)}), (self.a, {"proof": accounts.signed("forget", [self.a.who.person, self.a.who.device], -1)})):
+            with self.subTest(q): r, b = who.form("/connections", {"do": "forget", **q}); self.assertEqual((r.status, there()), (409, 2)); self.assertIn("请再确认一次", b.decode()); self.assertIn(who.name, b.decode())         # the other tab signed in somebody else, or the same person anew
+        self.assertEqual(self.b.form("/connections", {"do": "forget", "proof": page(self.b)})[0].status, 200); self.assertEqual(there(), 1); self.assertEqual(self.a.get("/api/home")[0].status, 200)
+    def test_where_one_person_is_at_home_there_is_no_account_to_delete(self):
+        was = (T.TMP / "config.json").read_text(); self.addCleanup(lambda: (T.TMP / "config.json").write_text(was)); (T.TMP / "config.json").write_text("{}")
+        with self.assertRaises(PermissionError): web.H.connect(mock.Mock(form=lambda: {"do": "forget"}), True, self.a.who, "connections")
+        self.assertNotIn("删除账号", accounts.connections_page([])); (T.TMP / "config.json").write_text(was); self.assertIn("删除账号", accounts.connections_page([]))
     def test_the_page_by_which_a_client_says_who_it_is(self):
         url = "https://agent.example/client.json"; d = {"client_id": url, "client_name": "Agent <b>", "redirect_uris": [HERE.replace(":4711", "")]}; ps = lambda **kw: "/connect?" + urllib.parse.urlencode({**self.q(), "client_id": url, **kw})
         with mock.patch.object(accounts, "document", lambda u: d): accounts.KNOWN.clear(); r, b = self.a.get(ps()); self.assertEqual(r.status, 200); self.assertIn("agent.example", b.decode()); self.assertNotIn("<b>", b.decode())
@@ -203,10 +223,56 @@ class Joining(unittest.TestCase):
         self.claims = {"sub": sub, "email": sub + "@mail.example", "name": sub, **claims}; r, b = ask("GET", "/signed-in?" + urllib.parse.urlencode({"code": "c", "state": spoil or self.q["state"]}), Cookie=c, X_Forwarded_For="1.2.3.4, " + ip); k = re.search(r"musagetes=([\w-]+)", r.getheader("Set-Cookie") or ""); return r.status, r.getheader("Location"), k and store.sign_in(k[1].encode())[0].person, b.decode()
     def test_who_registers_has_an_inbox_and_the_same_account_is_the_same_person(self):
         n = uuid.uuid4().hex; self.assertIn("用 Google 登录或注册", ask("GET", "/sign-in")[1].decode()); s, to, p, _ = self.come(n, next="/connections"); self.assertEqual((s, to), (303, "/connections")); self.assertTrue(p); self.assertEqual(self.come(n, email="new@mail.example")[2], p); self.assertNotEqual(self.come(n + "x", email=n + "@mail.example")[2], p)      # the address is not who somebody is
+        page = ask("GET", "/sign-in")[1].decode(); self.assertIn('aria-label="用 Google 登录或注册"><svg', page); self.assertNotIn("<form", page); self.assertIn('name="code"', ask("GET", "/sign-in?code=AB")[1].decode()); self.assertIn('name="code"', self.a_wrong_code())      # one way in, unless a link brought a code
         for bad in ({"nonce": "other"}, {"aud": "another"}, {"iss": "https://evil.example"}, {"exp": 1}): self.assertEqual(self.come(n, **bad)[::2], (403, None), bad)
         self.assertEqual(self.come(n, spoil="x")[::2], (403, None)); self.assertEqual(self.come(n, next="//evil.example")[1], "/")
+    def a_wrong_code(self): accounts.tries.at.clear(); return ask("POST", "/enter", urllib.parse.urlencode({"code": "x", "next": "/"}), Content_Type="application/x-www-form-urlencoded", Origin=A)[1].decode()
+    def test_the_mail_address_is_kept_nowhere(self):
+        n = uuid.uuid4().hex; p = self.come(n, name=None)[2]; self.assertEqual(store.called(store.Who(p)), "?")
+        for t in [x[0] for x in sql("select table_name from information_schema.tables where table_schema = 'musagetes' and table_type = 'BASE TABLE'")]: self.assertEqual(sql(f"select 1 from musagetes.{t} x where x::text like %s", f"%{n}@mail%"), [], t)
+    def test_the_pages_speak_the_language_of_the_browser(self):
+        """All of our own pages for somebody who reads English: not a word of Chinese, but for names that were given."""
+        en = {"Accept_Language": "en-US,en;q=0.9"}; n = uuid.uuid4().hex; p = Person("Ada"); got = [ask("GET", "/sign-in", **en), ask("POST", "/enter", urllib.parse.urlencode({"code": "x", "next": "/"}), Content_Type="application/x-www-form-urlencoded", Origin=A, **en), ask("GET", "/connections", Cookie="musagetes=" + p.cookie, **en), ask("GET", "/connect?client_id=x", Cookie="musagetes=" + p.cookie, **en)]
+        got += [p.form("/connections", {"do": x}, **en) for x in ("code", "delete", "forget")]; g = Agent(p); got.append(ask("GET", "/connect?" + urllib.parse.urlencode(g.q), Cookie="musagetes=" + p.cookie, **en))
+        for r, b in got: b = b.decode(); self.assertIn('<html lang="en">', b); self.assertIsNone(re.search(r"[\u3400-\u9fff]", b), re.findall(r"[^<>]*[\u3400-\u9fff][^<>]*", b))
+        self.assertIn("Sign in or register with Google", got[0][1].decode()); self.assertIn("This code is wrong or has expired.", got[1][1].decode()); self.assertIn("Delete this account?", got[5][1].decode()); self.assertIn("Please confirm once more.", got[6][1].decode()); self.assertIn("See your answers to those, and nothing else", got[7][1].decode())
+        r, b = ask("POST", "/api/save/none/a", "{}", Cookie="musagetes=" + p.cookie, Origin=A, X_Talk="1", **en); accounts.tries.at.clear(); self.assertIsNone(re.search(r"[\u3400-\u9fff]", b.decode()))
+    def test_who_signs_in_can_read_first_what_is_kept(self):
+        self.assertNotIn("/privacy", ask("GET", "/sign-in")[1].decode()); self.set("anyone", site="https://example/"); self.assertIn('href="https://example/privacy">隐私说明</a>', ask("GET", "/sign-in")[1].decode())
+    def test_the_push_services_are_told_who_answers_for_the_service(self):
+        for more, who in (({}, "noreply@example.com"), ({"contact": "help@example"}, "help@example")):
+            self.set("anyone", **more)
+            with mock.patch.object(store, "phones", lambda p: [(1, {})]), mock.patch.object(store, "waiting", lambda w: 0), mock.patch("pywebpush.webpush") as sent: self.assertEqual(web.push(uuid.uuid4(), "a", "b", "c"), 1); self.assertEqual(sent.call_args[1]["vapid_claims"], {"sub": "mailto:" + who})
+    def test_the_log_does_not_say_what_somebody_looks_for(self):
+        def line(path):
+            with contextlib.redirect_stdout(io.StringIO()) as out: LOG(mock.Mock(path=path, command="GET"), "", "x", "200")
+            return out.getvalue()
+        a, b, c = line("/api/archive?words=salary+cut"), line("/api/home?list&390x844"), line("/upload/secret")
+        self.assertRegex(a, r"GET /api/archive 200\n$"); self.assertIn("/api/home?list&390x844 200", b); self.assertNotIn("secret", c)
     def test_the_cookie_for_the_way_back_is_secure_where_there_is_https(self):
         for a, secure in ((A, True), ("http://localhost:58500", False)): self.set("anyone", address=a); c = ask("GET", "/leave")[0].getheader("Set-Cookie"); self.assertEqual(("; Secure" in c, "; HttpOnly" in c), (secure, True), a)      # Chromium and WebKit of today bring a Secure one back to localhost too, but no rule says that a browser must
+    def test_a_body_that_does_not_say_its_length(self):
+        c = http.client.HTTPConnection("127.0.0.1", T.SERVER.server_port, timeout=10); self.addCleanup(c.close); good = json.dumps({"client_name": "x", "redirect_uris": [HERE]}).encode()
+        def go(parts, path="/register", **h):
+            with contextlib.suppress(BrokenPipeError): c.request("POST", path, iter(parts), {"Content-Type": "application/json", **{k.replace("_", "-"): v for k, v in h.items()}}, encode_chunked=True)            # what is too long is refused before all of it is there
+            r = c.getresponse(); r.read(); return r.status
+        self.assertEqual([go([good[:9], good[9:]]), go([good])], [201, 201]); line = c.sock; self.assertEqual(go([good]), 201); self.assertIs(c.sock, line); self.assertEqual(go([b"x" * 30000]), 400)             # one line for all of them, and nothing left on it
+    def test_nothing_is_smuggled_behind_a_request(self):
+        two, end = b"GET /sign-in HTTP/1.1\r\nHost: x\r\n\r\n", b"0\r\n\r\n"; good = json.dumps({"client_name": "x", "redirect_uris": [HERE]}).encode(); cl = lambda n: b"Content-Length: %s\r\n" % str(n).encode(); te = lambda x: b"Transfer-Encoding: %s\r\n" % x
+        def go(line, head, body):
+            with socket.create_connection(("127.0.0.1", T.SERVER.server_port), 10) as s: s.sendall(line + b" HTTP/1.1\r\nHost: x\r\n" + head + b"\r\n" + body + two); s.settimeout(3); got = b"".join(iter(lambda: s.recv(65536), b"")); return re.findall(rb"HTTP/1.1 (\d+)", got)       # the line has to end: else this waits, and fails
+        for line in (b"POST /register", b"POST /mcp", b"GET /sign-in", b"OPTIONS /register", b"DELETE /mcp"):
+            for name, head, body in (("two encodings", te(b"chunked") + te(b"gzip"), end), ("the same twice", te(b"chunked") * 2, end), ("two in one", te(b"gzip, chunked"), end), ("another", te(b"identity"), b""), ("two lengths", cl(1) + cl(9), b"x"), ("one length twice", cl(1) * 2, b"x"),
+                    ("both", te(b"chunked") + cl(5), end), ("both, the other way round", cl(5) + te(b"chunked"), end), ("not a number", cl("+1"), b"x"), ("nor this", cl("1_0"), b"x" * 10), ("nor nothing", cl(""), b""), ("a name with a space", b"Transfer-Encoding : chunked\r\n", end), ("a line that is none", b"nonsense\r\n" + te(b"chunked"), end)):
+                with self.subTest(line=line, name=name): self.assertEqual(go(line, head, body), [b"400"])
+        for name, line, head, body, code in (("a length below nothing", b"POST /register", te(b"chunked"), b"-5\r\n\r\n", b"400"), ("a piece longer than it says", b"POST /register", te(b"chunked"), b"1\r\nxyz\r\n" + end, b"400"), ("a body where none is read", b"GET /sign-in", cl(1), b"x", b"200"),
+                ("and in pieces", b"GET /sign-in", te(b"chunked"), b"1\r\nx\r\n" + end, b"200"), ("a page that is not there", b"POST /nowhere", cl(1), b"x", b"404")):
+            with self.subTest(name): self.assertEqual(go(line, head, body), [code])
+        for head, body in ((cl(len(good)), good), (te(b"Chunked"), b"%x\r\n%s\r\n" % (len(good), good) + end)):                                     # what is right goes on: both are answered, and the line stays
+            with socket.create_connection(("127.0.0.1", T.SERVER.server_port), 10) as s:
+                s.sendall(b"POST /register HTTP/1.1\r\nHost: x\r\n" + head + b"\r\n" + body + two); s.settimeout(3); got = b""
+                while got.count(b"HTTP/1.1 ") < 2: got += s.recv(65536)
+                self.assertEqual(re.findall(rb"HTTP/1.1 (\d+)", got), [b"201", b"200"])
     def test_nobody_makes_accounts_by_the_dozen(self):
         n = uuid.uuid4().hex; s = self.come(n, email_verified=False); self.assertEqual(s[0], 403); self.assertIn("邮箱还没有验证", s[3]); got = [self.come(f"{n}{i}")[0] for i in range(7)]; self.assertEqual(got, [303] * 5 + [403] * 2)
         self.assertIn("太多", self.come(n + "9")[3]); self.assertEqual(self.come(n + "0")[0], 303); self.assertEqual(self.come(n + "9", ip="10.0.0.2")[0], 303)              # who is here already comes in, and so does somebody from elsewhere
@@ -255,15 +321,28 @@ class Split(unittest.TestCase):
             self.assertIn(f"connect-src {A}; frame-src {A}; frame-ancestors 'none'", rules["Content-Security-Policy"]); self.assertEqual(v["rewrites"][0]["source"], "/t/:id"); (Path(t) / "mine").write_text("x"); self.assertRaises(SystemExit, web.front.write, t)
     def test_who_is_new_is_shown_what_to_give_their_agent(self):
         new = Person("neu"); see = lambda p: json.loads(p.get("api/home?list")[1]).get("connect"); self.assertEqual(see(new), {"mcp": A + "/mcp"})
-        c = json.loads((T.TMP / "config.json").read_text()); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/"})); self.assertIn("https://example/skill.md", see(new)["skill"]); Agent(new); self.assertIsNone(see(new))
+        c = json.loads((T.TMP / "config.json").read_text()); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/"})); self.assertEqual(see(new), {"mcp": A + "/mcp"}); Agent(new); self.assertIsNone(see(new))
+    def test_an_agent_with_the_address_alone_hears_of_the_others_on_its_computer(self):
+        """Before it has signed in, and once it is connected, in both ways of speaking. A service without a site names no address, and no empty one."""
+        g = Agent(self.p); f = T.TMP / "config.json"; was = f.read_text(); self.addCleanup(f.write_text, was); old = {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "x"}}
+        def heard(site): f.write_text(json.dumps({**{k: v for k, v in json.loads(was).items() if k != "site"}, **site})); r, b = ask("POST", "/mcp", "{}"); self.assertEqual(r.status, 401); return json.loads(b)["error"]["message"], g.say("server/discover")["result"]["instructions"], g.say("initialize", old, False)["result"]["instructions"]
+        for site in ({"site": "https://site.example"}, {"site": "https://site.example/"}):
+            no, new, before = heard(site); self.assertEqual(new, before); self.assertLess(len(new), 4096); self.assertTrue(new.startswith(mcp.SAYS)); self.assertLess(no.index('"Set up" in https://site.example/skill.md'), no.index("claude mcp add"))
+            for x in ("https://site.example/skill.md", "https://site.example/connect.sh", "Ask the person once", "In any other session do not bring it up"): self.assertIn(x, new)
+        for site in ({}, {"site": ""}, {"site": None}):
+            no, new, before = heard(site); self.assertEqual((new, before), (mcp.SAYS, mcp.SAYS))
+            for x in ("skill.md", "connect.sh", "Set up", "None"): self.assertNotIn(x, no)
+            for x in (f"claude mcp add --transport http --scope user musagetes {A}/mcp", f"codex mcp add musagetes --url {A}/mcp && codex mcp login musagetes"): self.assertIn(x, no)
     def test_the_page_that_says_what_this_is(self):
         with tempfile.TemporaryDirectory() as t:
-            self.assertRaises(SystemExit, web.front.site, t + "/none"); c = json.loads((T.TMP / "config.json").read_text()); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/"})); web.front.site(t + "/s"); s = Path(t) / "s"; page, skill = (s / "index.html").read_text(), (s / "skill.md").read_text()
+            self.assertRaises(SystemExit, web.front.site, t + "/none"); c = json.loads((T.TMP / "config.json").read_text()); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/"})); self.assertRaisesRegex(SystemExit, "contact", web.front.site, t + "/s"); (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/", "contact": "privacy@example.com"})); self.assertRaisesRegex(SystemExit, "operator", web.front.site, t + "/s"); self.assertFalse((Path(t) / "s").exists())      # who answers for the data has to be named, or nothing is written
+            (T.TMP / "config.json").write_text(json.dumps({**c, "site": "https://example/", "contact": "privacy@example.com", "operator": "Example & Sons"})); web.front.site(t + "/s"); s = Path(t) / "s"; v = json.loads((s / "vercel.json").read_text()); at = {r["source"][1:]: r["destination"][1:] for r in v["rewrites"]}; private = (s / "privacy.html").read_text(); page, skill = (s / "index.html").read_text(), (s / "skill.md").read_text()
             for x in s.iterdir(): x.suffix in (".png", ".webp", ".woff2") or self.assertNotIn("{{", x.read_text())
-            self.assertEqual({x for x in re.findall(r'(?:src|srcset|href)="/([^"]+)"|url\(/([^)]+)\)', page) for x in x if x and not (s / x).is_file()}, set()); self.assertNotRegex(page, r"\b(Claude|Codex|Grok|Cursor|Gemini)\b")                  # everything it shows lies beside it, and it names nobody's product
+            self.assertEqual({x for x in re.findall(r'(?:src|srcset|href)="/([^"]+)"|url\(/([^)]+)\)', page + private) for x in x if x and not (s / at.get(x, x)).is_file()}, set()); self.assertNotRegex(page, r"\b(Claude|Codex|Grok|Cursor|Gemini)\b")                  # everything it shows lies beside it, and it names nobody's product
+            self.assertIn('<a href="/privacy">Privacy</a>', page); self.assertIn('href="mailto:privacy@example.com"', private); self.assertNotIn("<script", private)
             for x in (page, skill): self.assertIn(A + "/mcp", x); self.assertIn("https://example/skill.md", x); self.assertIn(self.F, x)
             self.assertEqual({n["name"] for n in mcp.TOOLS} - set(re.findall(r"\w+_\w+", skill)), set())
-            self.assertTrue(skill.startswith("---\nname: musagetes\n")); self.assertEqual({"/skill.md", "/llms.txt"}, {h["source"] for h in json.loads((s / "vercel.json").read_text())["headers"]} - {"/(.*)"})
+            self.assertTrue(skill.startswith("---\nname: musagetes\n")); self.assertEqual({"/skill.md", "/connect.sh", "/llms.txt"}, {h["source"] for h in v["headers"]} - {"/(.*)"})
     def test_together_nothing_is_allowed_to_anybody_else(self):
         (T.TMP / "config.json").write_text(json.dumps({"address": A, "sign_in": {"with": "code"}})); r, b = self.far("GET", "/api/home", origin=A); self.assertEqual((r.status, r.getheader("Access-Control-Allow-Origin")), (200, None)); self.assertEqual(self.far("OPTIONS", "/api/home")[0].status, 403)
         r, b = self.p.get("/"); self.assertIn(b'SERVICE=""', b); self.assertIn("connect-src 'self'; frame-src 'self'", r.getheader("Content-Security-Policy")); self.assertRaises(SystemExit, web.front.write, "/nowhere"); r, b = self.p.get("/api/key"); self.assertEqual((r.status, json.loads(b)), (200, {"key": web.vapid()[1]}))

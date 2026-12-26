@@ -6,5 +6,6 @@
   "backup": "~/.local/state/musagetes-backup",
   "send": ["command", "that reads one JSON message on its standard input and exits with 0 once it is sent"],
   "message": {"to": ["who is told"]},
+  "cloud": {"api": "https://api.example.org", "aws": ["aws", "--profile", "musagetes-watch", "--region", "us-east-1"]},
   "weekly": {"to": ["who goes through the issues"], "body": "Go through the open issues: put together what is the same, and see whether each bug is still there."}
 }

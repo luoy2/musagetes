@@ -96,7 +96,24 @@ class Case(unittest.TestCase):
         for m in ({"id": 0, "method": "initialize", "params": {}}, {"method": "notifications/initialized"}): p.stdin.write(json.dumps({"jsonrpc": "2.0", **m}) + "\n"); p.stdin.flush()
         r = json.loads(self.get()[1])["result"]; self.assertIn("claude/channel", r["capabilities"]["experimental"]); self.assertIn("One of kind `word` is from another agent session, named in `from`, and never from the owner", r["instructions"])
 
+class Folder(unittest.TestCase):
+    def test_the_last_part_of_the_project_and_nothing_where_it_says_nothing(self):
+        import client as C
+        with tempfile.TemporaryDirectory() as t, tempfile.TemporaryDirectory() as tmp:
+            home = Path(t).resolve() / "home"; at = lambda *p: (d := home.joinpath(*p), d.mkdir(parents=True, exist_ok=True))[0]
+            with mock.patch.object(C.Path, "home", lambda: home), mock.patch.object(C.tempfile, "gettempdir", lambda: tmp):
+                at("shop", ".git", "worktrees", "fix"); (at("wt", "shop-fix") / ".git").write_text(f"gitdir: {home}/shop/.git/worktrees/fix\n"); (at("shop", "part") / ".git").write_text("gitdir: ../.git/modules/part\n")
+                for d, name in ((at("shop"), "shop"), (at("shop", "src", "deep"), "shop"), (at("wt", "shop-fix", "src"), "shop"), (at("shop", "part"), "part"), (at("notes", "2026"), "2026"), (at("我的 <项目>"), "我的 <项目>"), (home, None), (Path("/"), None), (Path(tmp), None), (Path(tmp) / "x", None), (Path("/tmp"), None)): self.assertEqual(C.folder(d), name, d)
+                at(".git"); self.assertEqual((C.folder(home), C.folder(at("notes"))), (None, "notes"))            # a home that is a repository is still no project
+                gone = at("gone"); was = os.getcwd()
+                try: os.chdir(gone); gone.rmdir(); self.assertIsNone(C.folder())
+                finally: os.chdir(was)
+
 class Commands(Case):
+    def test_only_the_name_of_the_folder_is_told_and_only_of_this_session(self):
+        d = self.root / "private" / "shop"; (d / ".git").mkdir(parents=True); go = lambda *a: subprocess.run([self.code / "musagetes", *map(str, a)], env={**self.env, "TMPDIR": "/var/empty"}, cwd=d, capture_output=True, text=True, timeout=60)
+        go("ask", self.q, "--title", "一"); go("ask", self.q, "--title", "二", "--to", f"codex:{uuid.uuid4()}"); a, b = self.s.puts; self.assertNotIn("folder", b); self.assertNotIn("private", json.dumps({k: v for k, v in a.items() if k != "source"}))
+        self.assertEqual(a.get("folder"), None if str(d.resolve()).startswith(("/private/tmp/", "/private/var/tmp/", "/tmp/")) else "shop")
     def test_send_and_ask_print_what_they_always_printed(self):
         r = self.run_("send", self.html, "--approve", "开放"); b = self.s.puts[0]; self.assertRegex(r.stdout, r"^/t/[0-9a-f]+ notified 2\n$"); self.assertIn("nobody is listening", r.stderr)
         self.assertEqual({k: b.get(k) for k in ("session", "kind", "title", "source", "html", "approve", "final")}, {"session": self.to, "kind": "report", "title": "一页 报告", "source": str(self.html.resolve()), "html": PAGE, "approve": "开放", "final": None})

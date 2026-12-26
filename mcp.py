@@ -2,7 +2,7 @@
 An answer can take hours. A client that knows tasks asks for it every few seconds, and Claude Code begins a new turn by itself when it is there; for others `wait_for_answer` holds the call as long as they allow.
 A task is nothing we keep: its id names the to-do and the last letter the agent has, so it outlives this process and the client's connection."""
 import hashlib, json, re, secrets, time
-import accounts, capabilities, client, store
+import accounts, capabilities, client, front, store
 
 NEW, OLD = "2026-07-28", ("2025-11-25", "2025-06-18", "2025-03-26"); TASKS = "io.modelcontextprotocol/tasks"; META = "io.modelcontextprotocol/"
 HOLD = 45                                      # a client without tasks and without patience, such as Codex, gives up after 60 s
@@ -20,6 +20,12 @@ What comes back
 - Only `kind: approve`, or words that plainly approve one thing you can name, is an approval, and of that thing alone. `no_comment` is not one, silence is not one, `attention` names what they never saw.
 - `unresolved` and `still_open` are not answered yet. `needs_context`: send one report that explains the matter to somebody who knows nothing of it. `changed` and `withdrawn`: undo what you did on the old answer.
 - Do what is clear. Ask before an act that cannot be undone when the words leave anything open."""
+def says():
+    """What an agent reads with the connection. The last part only where there is a site: it alone has the script. A client reads all of this in every session, so it names the one session in which to ask."""
+    at = front.home(); return SAYS + (f"""
+
+The other agents on this computer
+- Only in the session in which Musagetes was added or signed in: other Claude Code accounts or Codex on this computer may not be connected yet. Ask the person once, right there in the session, whether to connect them all. On a yes, follow "Set up" in {at}/skill.md: it fetches {at}/connect.sh, which you read before you run it. In any other session do not bring it up.""" if at else "")
 S = lambda d, **kw: {"type": "string", "description": d, **kw}
 REQUEST = S("A random id of your own for this call. When you repeat a call that got no reply, give the same one: it will not be there twice.")
 TOOLS = [
@@ -116,8 +122,8 @@ def answer(who, q, head, hold, done):
         if head.get("MCP-Protocol-Version") != v or head.get("Mcp-Method") != m or m == "tools/call" and head.get("Mcp-Name") != p.get("name"): raise No(400, -32020, "the headers do not say what the body says")
     elif (h := head.get("MCP-Protocol-Version")) and h not in OLD: raise No(400, -32022, "this version is not spoken here", {"supported": [NEW, *OLD], "requested": h})
     info = {"name": "musagetes", "title": "Musagetes", "version": "1"}
-    if m == "server/discover": return {**whole, **keep, "supportedVersions": [NEW], "capabilities": {"tools": {}, "extensions": {TASKS: {}}}, "_meta": {META + "serverInfo": info}, "instructions": SAYS}
-    if m == "initialize" and not v: return {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in OLD else OLD[0], "capabilities": {"tools": {}}, "serverInfo": info, "instructions": SAYS}
+    if m == "server/discover": return {**whole, **keep, "supportedVersions": [NEW], "capabilities": {"tools": {}, "extensions": {TASKS: {}}}, "_meta": {META + "serverInfo": info}, "instructions": says()}
+    if m == "initialize" and not v: return {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in OLD else OLD[0], "capabilities": {"tools": {}}, "serverInfo": info, "instructions": says()}
     if m == "ping": return whole
     if m == "tools/list": return {**whole, **keep, "tools": TOOLS}
     if m == "tools/call":
