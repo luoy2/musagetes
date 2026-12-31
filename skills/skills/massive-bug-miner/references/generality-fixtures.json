@@ -1,0 +1,32 @@
+[
+  {
+    "id": "data-dashboard",
+    "user_profile": "operations analyst who knows similar data dashboards",
+    "product_positioning": "workspace for finding, filtering, explaining and exporting business data",
+    "competitor_baseline": "filtering, drilling down, refreshing and exporting as in similar dashboards",
+    "business_outcome": "find the figure, confirm its time and filters, export a result that can be shared",
+    "task_steps": "search the figure, choose a time range, look at details, refresh, export",
+    "environment": "test account, no notifications to others",
+    "time_budget": "5 minutes"
+  },
+  {
+    "id": "service-form",
+    "user_profile": "customer service lead who knows similar service systems",
+    "product_positioning": "workspace for creating, updating, assigning and tracking customer requests",
+    "competitor_baseline": "searching, editing, saving, assigning and tracking as in similar service systems",
+    "business_outcome": "find a request, update what is needed, assign it to the right team and confirm its state",
+    "task_steps": "search the request, open it, change fields, save, assign, confirm the state",
+    "environment": "test account, no messages to customers",
+    "time_budget": "5 minutes"
+  },
+  {
+    "id": "content-workflow",
+    "user_profile": "内容编辑，熟悉同类发布工具",
+    "product_positioning": "用于编辑、预览、安排和发布内容的工作台",
+    "competitor_baseline": "同类内容工具的编辑、预览、校验、安排和撤回习惯",
+    "business_outcome": "编辑一篇内容，确认预览和发布状态，完成可撤回的发布准备",
+    "task_steps": "找到草稿、编辑内容、预览、校验、安排时间、查看状态",
+    "environment": "测试空间，不公开发布",
+    "time_budget": "5 分钟"
+  }
+]

@@ -1,0 +1,78 @@
+[
+ {
+  "title": "Opening hours over the holidays",
+  "questions": [
+   {
+    "id": "hours",
+    "text": "When do we close on December 31?",
+    "why": "The sign for the door is printed tomorrow. Without an answer it says 6 pm, as on every day.",
+    "options": [
+     {
+      "label": "2 pm",
+      "detail": "Two people work, as last year"
+     },
+     {
+      "label": "6 pm",
+      "detail": "Four people work; the last two hours were quiet last year"
+     }
+    ],
+    "recommended": "2 pm"
+   }
+  ],
+  "answers": {
+   "hours": "2 pm"
+  }
+ },
+ {
+  "title": "New label for the house blend",
+  "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>New label for the house blend</title><style>body{margin:0;background:#faf7f2;color:#26211c;font:17px/1.55 system-ui,-apple-system,sans-serif}main{max-width:680px;margin:auto;padding:28px 20px 48px}h1{font-size:28px;line-height:1.25;margin:0 0 14px}h2{font-size:19px;margin:30px 0 8px}p{margin:0 0 12px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 8px 10px 0;border-bottom:1px solid #ddd3c5}td:last-child,th:last-child{text-align:right;padding-right:0}li{margin:0 0 8px}\n@media(prefers-color-scheme:dark){body{background:#1c1916;color:#f1ebe3}td,th{border-color:#453d34}}</style><main><h1>New label for the house blend</h1><p>The green label is ready to print. It says where the beans come from, which the old one did not.</p><h2>What is on it</h2><table><tr><td>Name</td><td>House Blend</td></tr><tr><td>Origin</td><td>Colombia and Ethiopia</td></tr><tr><td>Weight</td><td>250 g</td></tr></table><h2>What it needs</h2><p>500 labels, delivered in four days.</p></main></html>",
+  "approve": "Print 500 of the green labels",
+  "approved": true
+ },
+ {
+  "title": "Spring menu",
+  "questions": [
+   {
+    "id": "drink",
+    "text": "Which new drink goes on the spring menu?",
+    "why": "There is room for one more. Without an answer the menu stays as it is.",
+    "options": [
+     {
+      "label": "Orange cold brew",
+      "detail": "Four minutes to make; we have everything for it"
+     },
+     {
+      "label": "Lavender latte",
+      "detail": "Two minutes to make; needs a new syrup"
+     },
+     {
+      "label": "Neither",
+      "detail": "The menu stays as it is"
+     }
+    ],
+    "recommended": "Orange cold brew"
+   },
+   {
+    "id": "day",
+    "text": "From which day is the new menu on the tables?",
+    "why": "The printer needs three days.",
+    "options": [
+     {
+      "label": "March 2",
+      "detail": "A Monday, with the new week"
+     },
+     {
+      "label": "March 6",
+      "detail": "A Friday, in time for the weekend"
+     }
+    ],
+    "recommended": "March 2"
+   }
+  ]
+ },
+ {
+  "title": "Plan for the second shop",
+  "html": "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>Plan for the second shop</title><style>body{margin:0;background:#faf7f2;color:#26211c;font:17px/1.55 system-ui,-apple-system,sans-serif}main{max-width:680px;margin:auto;padding:28px 20px 48px}h1{font-size:28px;line-height:1.25;margin:0 0 14px}h2{font-size:19px;margin:30px 0 8px}p{margin:0 0 12px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:10px 8px 10px 0;border-bottom:1px solid #ddd3c5}td:last-child,th:last-child{text-align:right;padding-right:0}li{margin:0 0 8px}\n@media(prefers-color-scheme:dark){body{background:#1c1916;color:#f1ebe3}td,th{border-color:#453d34}}</style><main><h1>Plan for the second shop</h1><p>The corner on Mill Street fits best: more people walk by, and the kitchen is there already.</p><h2>The two places</h2><table><tr><th>Place</th><th>Seats</th></tr><tr><td>Mill Street 4</td><td>28</td></tr><tr><td>Station Square 11</td><td>16</td></tr></table><h2>What happens first</h2><ul><li>See the kitchen on Mill Street once more, with the electrician.</li><li>Ask the landlord for a lease of three years.</li><li>Hire one more barista for the mornings.</li></ul><h2>What could go wrong</h2><p>The street is dug up in May. For two weeks fewer people would come by.</p></main></html>",
+  "approve": "Ask the landlord of Mill Street 4 for a lease of three years"
+ }
+]

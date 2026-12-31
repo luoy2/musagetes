@@ -1,0 +1,204 @@
+[
+ {
+  "name": "massive-bug-miner",
+  "licence": "MIT",
+  "files": {
+   "LICENSE": [
+    "100644",
+    "9f4213bdb9f6831fa50c65a6509d4f43f5c9995b"
+   ],
+   "SKILL.md": [
+    "100644",
+    "c90bee43fbb63dff55508343b195286295c96895"
+   ],
+   "agents/openai.yaml": [
+    "100644",
+    "9360ed55630c8a1e4a3643f43ae128d1bd359f97"
+   ],
+   "assets/labels.json": [
+    "100644",
+    "3432b9cd818fd13162dbc941fac2528094aac0ff"
+   ],
+   "assets/operator-table.html": [
+    "100644",
+    "0e0fe436ee626a2669d0513c4da0e01a28752e98"
+   ],
+   "assets/phone-report.html": [
+    "100644",
+    "08bbaf24c63575ccfd6c8a7f2b4b78c5f0e6530e"
+   ],
+   "assets/review.css": [
+    "100644",
+    "913071c91a1887f6ee944b9789d5fddfc7d5e70a"
+   ],
+   "assets/review.js": [
+    "100644",
+    "7081669255667e78534d8e0fca246543f05810d8"
+   ],
+   "references/acceptance-report.md": [
+    "100644",
+    "b1387d130186bf4864fb92d150cc7021677f7dfb"
+   ],
+   "references/acceptance-sop.md": [
+    "100644",
+    "1c43c5af81ab5aefb6c8da4d538ccd1df4ae7de0"
+   ],
+   "references/generality-fixtures.json": [
+    "100644",
+    "7cacd612c32905b80cf7ff023c4798bec6d6e351"
+   ],
+   "references/investigation.md": [
+    "100644",
+    "ce8fbcd89b7205ebe3be1362f6147127d8f88884"
+   ],
+   "references/operator-friction-schema.json": [
+    "100644",
+    "727e1ca02569f37914d8b86b4cd7cc18116a2edf"
+   ],
+   "references/operator-methodology.md": [
+    "100644",
+    "dd2a4296da3a55d901ca0e20d1c7a54e6bf8a635"
+   ],
+   "references/operator-prompt.md": [
+    "100644",
+    "89bc5524510fa08c7c6545841f0492b708343387"
+   ],
+   "references/operator-task-matrix.md": [
+    "100644",
+    "e632eb122cb2316990419b7ffc8ffd14e022fc82"
+   ],
+   "references/persona-brief.md": [
+    "100644",
+    "ed8c1c2a7643a078372a08028b59d71ea9a98727"
+   ],
+   "references/recording.md": [
+    "100644",
+    "5c42c7413854a72190caab8a43b277df5ec95fd9"
+   ],
+   "references/report-contract.md": [
+    "100644",
+    "b78176ce798aa454a4187636a96841dbc806dc4b"
+   ],
+   "references/report-example.md": [
+    "100644",
+    "eac1140f58c3e86c5be50d84208c9af594f01eb3"
+   ],
+   "scripts/check_operator_prompt.py": [
+    "100755",
+    "00f15ab14338c86153800ac109959fa6d96d6015"
+   ],
+   "scripts/evaluate_operator_findings.py": [
+    "100755",
+    "515e70b020cc99d428fcacdd31c22d0173a853c9"
+   ],
+   "scripts/film.py": [
+    "100644",
+    "1ba110c5ecdeaf0f98873d29770a0129a87136a1"
+   ],
+   "scripts/labels.py": [
+    "100644",
+    "c6be5182b752fbe379c68d31351baced5604530d"
+   ],
+   "scripts/render_operator_report.py": [
+    "100755",
+    "3a80005ca62e315282432e057386f35949b2359a"
+   ],
+   "scripts/render_phone_report.py": [
+    "100644",
+    "85bd56a25bcdf9acb1faa665135f61809ea7387d"
+   ],
+   "scripts/render_review.py": [
+    "100755",
+    "95e6adb4f2dc1a32c74721c0501ddc39d7dccd00"
+   ],
+   "scripts/run_operator_evaluation.sh": [
+    "100755",
+    "7034c5594c4d50dd03131d0cafb3ae659e8f7066"
+   ]
+  }
+ },
+ {
+  "name": "capability-map",
+  "licence": "MIT",
+  "files": {
+   "LICENSE": [
+    "100644",
+    "9f4213bdb9f6831fa50c65a6509d4f43f5c9995b"
+   ],
+   "SKILL.md": [
+    "100644",
+    "c5a492e750bee763eec2625adb4fc528d5b2d9e5"
+   ],
+   "assets/inventory.workflow.js": [
+    "100644",
+    "7a31b94028d3237d6d6c2ebf43295df7683fbe99"
+   ],
+   "assets/report.html": [
+    "100644",
+    "78c0c4fed93c92d222f1b8abeb615517c662418d"
+   ],
+   "references/abilities.md": [
+    "100644",
+    "28dbb31ca56cdcadff46669f2368e3b88454481e"
+   ],
+   "references/linter.md": [
+    "100644",
+    "c795a31d6929c32c4146c1c7f7b2fc145cfbaacd"
+   ],
+   "references/report.md": [
+    "100644",
+    "af006db7cf8af52e6b695ff34d3c5a1946705632"
+   ],
+   "references/tests.md": [
+    "100644",
+    "5d430be9a72c7f3cb655d4dcff01139380c384b0"
+   ],
+   "scripts/capabilities.py": [
+    "100644",
+    "c6dffb1b373816035c76541fa8aeedf8553bee5f"
+   ],
+   "scripts/report.py": [
+    "100644",
+    "093187d592bb4d734704cc8324af6cc2af6e1b41"
+   ],
+   "scripts/testfiles.py": [
+    "100644",
+    "d341429bbafa08d6612c706421eb66d92648d4d8"
+   ]
+  }
+ },
+ {
+  "name": "slim-ci",
+  "licence": "MIT",
+  "files": {
+   "LICENSE": [
+    "100644",
+    "072e4b1d0e63a9b75ad3ba07b4842364418b49d2"
+   ],
+   "SKILL.md": [
+    "100644",
+    "cf6c008a1dccc7a01f8ad823b6565efe804bce38"
+   ],
+   "references/test-map.md": [
+    "100644",
+    "78905a9dee7627fb2bf90d15454522d764050e3f"
+   ],
+   "references/workflow-lint.md": [
+    "100644",
+    "8b132e0d848d1db770901b713de51f8b17bce469"
+   ],
+   "references/workflow-snippets.md": [
+    "100644",
+    "dec6f4b1e23d6a1d4309384122d0872c01a27be2"
+   ],
+   "scripts/ci_minutes.py": [
+    "100755",
+    "12164b5569580b20ef0dcd0d0af814fe7ed79952"
+   ],
+   "scripts/plan_tests.py": [
+    "100755",
+    "198f24e6d5e9c806614914edb6ff16b4b94e4fb6"
+   ]
+  }
+ }
+]

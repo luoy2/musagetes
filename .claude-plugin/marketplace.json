@@ -1,0 +1,29 @@
+{
+  "name": "musagetes",
+  "owner": {
+    "name": "Sino Aesthetics LLC"
+  },
+  "plugins": [
+    {
+      "name": "musagetes",
+      "source": "./plugin",
+      "description": "Put reports and questions on the owner's phone; the answers come back to this session"
+    },
+    {
+      "name": "musagetes-connect",
+      "source": "./connect",
+      "description": "While you are away from a session, its questions go to your Musagetes inbox instead of waiting in the terminal"
+    },
+    {
+      "name": "musagetes-connect-codex",
+      "source": "./connect/codex",
+      "description": "For Codex: wakes a session when your answer is there, and reminds you once when Musagetes is not connected"
+    },
+    {
+      "name": "musagetes-skills",
+      "source": "./skills",
+      "description": "Three skills that show what they found and change nothing before a yes: massive-bug-miner tries your product as a user would, capability-map lists what it can do and which tests prove it, slim-ci cuts CI minutes. Text, templates and scripts only: nothing here runs by itself"
+    }
+  ],
+  "description": "Musagetes: conduct your agents from your phone"
+}

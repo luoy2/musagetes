@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""The only way to go live.
+  tools/release check               every check on the commit that stands here. Files that passed are not checked again, the words of the commits are
+  tools/release BRANCH "what"       the checks, the merge into main, the restart, a look at the live service, the push. BRANCH contains main
+                                 With `moved` in the configuration no service runs here: the checks, the merge, the push, and what is left to do
+  tools/release post                what the test after going live has not looked at yet
+  tools/release post done REPORT    it has looked, and this is its report
+  tools/release post off 8h         no test after going live for so long. It comes back by itself, and then looks at everything since"""
+import http.client, json, os, re, subprocess, sys, time
+from pathlib import Path
+REPO = Path(__file__).resolve().parent.parent; sys.path.insert(0, str(REPO / "server")); KEPT = Path(os.environ.get("MUSAGETES_RELEASE") or Path.home() / ".local/state/musagetes-release"); SEEN, POST = KEPT / "checked", KEPT / "post.json"
+MARK = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
+def stop(why): sys.exit("上线：" + why)
+def git(at, *a, ok=True): r = subprocess.run(["git", *a], cwd=at, capture_output=True, text=True); ok and r.returncode and stop(f"git {a[0]} 没成：{(r.stderr or r.stdout).strip()}"); return r.stdout.strip() if ok else not r.returncode
+def tree(at, rev="HEAD"): return git(at, "rev-parse", rev + "^{tree}")
+def words(f): return f in ("README.md", "AGENTS.md") or f.startswith("docs/")
+def passed(at, rev="HEAD"):
+    """These very files passed, or files that differ from them only in what no program reads."""
+    t = tree(at, rev); known = SEEN.read_text().split()[-30:] if SEEN.exists() else []
+    return t in known or any(git(at, "cat-file", "-e", k, ok=False) and all(map(words, git(at, "diff", "--name-only", k, t).splitlines())) for k in reversed(known))
+def tidy(at): return [l for l in git(at, "status", "--porcelain").splitlines() if l != "?? .venv"]
+def number(at, rev, f): return tuple(int(x) for x in json.loads(git(at, "show", f"{rev}:{f}"))["version"].split("."))
+def same_number(at):
+    """The plugins that changed since main and kept their number. Who installed one from GitHub has a copy, and it is renewed only when the number is higher."""
+    changed = {"connect/codex" if f.startswith("connect/codex/") else f.split("/")[0] for f in git(at, "diff", "--name-only", "main...HEAD", "--", "plugin", "connect", "skills").splitlines()}          # one of its own: Codex asks again whether to trust it when any file in its folder changed
+    return [f for d in sorted(changed) for f in git(at, "ls-files", f"{d}/.*-plugin/plugin.json").splitlines() if git(at, "ls-tree", "main", "--", f) and number(at, "HEAD", f) <= number(at, "main", f)]
+def held(at, rev, *paths):
+    """Name and digest of what lies there in that version."""
+    return {Path(f).name: sha for sha, f in re.findall(r"blob (\w+)\t(.+)", git(at, "ls-tree", rev, "--", *paths))}
+STEPS, LOCK = ("database/migrations/", "hosted/steps/", "backend/migrations/"), ("server/requirements.lock", "requirements.lock")          # each time where it lies, and where it lay until 2026-12-27
+def lie(at, rev): return {Path(f).name: f for f in re.findall(r"\t(.+)", git(at, "ls-tree", rev, "--", *STEPS)) if f.endswith(".sql")}
+def came(at, since, rev="HEAD"): had = lie(at, since); return [f for n, f in lie(at, rev).items() if n not in had]
+def too_low(at):
+    """New steps of the database that do not stand after the last one of main. A database remembers only the last step done, so one with a lower number, or with the same, would never run and nobody would be told."""
+    last = max((Path(f).stem for f in held(at, "main", *STEPS)), default="")
+    return [f for f in came(at, git(at, "merge-base", "main", "HEAD")) if Path(f).stem[:3] <= last[:3]], last
+def check(at):
+    if tidy(at): stop("还有没提交的改动，查了也不算数。")
+    if old := same_number(at): stop(f"插件改了，版本号没升：{'、'.join(old)}。把 version 升到比 main 高（main 现在是 {'.'.join(map(str, number(at, 'main', old[0])))}），提交后再查。不升的话，从 GitHub 装的人收不到新的。")
+    now = held(at, "HEAD", *STEPS)
+    if old := [n for n, sha in held(at, git(at, "merge-base", "main", "HEAD"), *STEPS).items() if now.get(n) != sha]: stop(f"main 上已有的数据库步骤不能改、删或改名，跑过的库不会再跑它：{'、'.join(old)}。把它们恢复原样，要改的写成新的一步。")
+    low, last = too_low(at)
+    if low: stop(f"数据库这几步的编号不比 main 的最后一步（{last}）大，上线后不会执行：{'、'.join(low)}。改成更大的编号，提交后再查。")
+    t = tree(at); py = str(at / ".venv/bin/python")
+    def must(*what):
+        print("——", " ".join(what[-3:]), flush=True)
+        if subprocess.run(what, cwd=at).returncode: stop("没查过，不能上线：" + " ".join(what))
+    must("python3", "server/capabilities.py", "history", "main")                       # every time: what passed is known by its files, and other words for a commit leave them as they are
+    must("python3", "tools/places.py")                                          # every time too: it reads AGENTS.md
+    if passed(at): print("上线：这一版查过了。"); return
+    for what in (["python3", "server/capabilities.py", "--release"], [py, "tools/compare.py", "rules", "main"], [py, "tools/compare.py", "tools", "main"], ["tools/check.sh"], [py, "tools/compare.py", "pages", "main"], [py, "tools/compare.py", "service", "main"]): must(*what)
+    if tidy(at) or tree(at) != t: stop("查的时候文件变了，不算数。")
+    KEPT.mkdir(parents=True, exist_ok=True)
+    with SEEN.open("a") as f: f.write(t + "\n")
+    print("上线：全部通过。")
+def folders(): return {b: Path(w) for w, b in re.findall(r"^worktree (.+)\n(?:.+\n)*?branch refs/heads/(.+)$", git(REPO, "worktree", "list", "--porcelain"), re.M)}
+def counts():
+    q = "select (select count(*) from recording where status in ('recording', 'stopped')) + (select count(*) from todo where leaves_at is not null) + (select count(*) from session where batch_at > now()), (select count(*) from todo), (select count(*) from item), (select count(*) from message), (select count(*) from recording)"
+    r = subprocess.run(["/opt/homebrew/opt/postgresql@17/bin/psql", "-h", Path.home() / ".local/state/musagetes/pg", "-d", "musagetes", "-qAtX", "-F", " ", "-c", q], env={**os.environ, "PGOPTIONS": "-c default_transaction_read_only=on -c search_path=musagetes"}, capture_output=True, text=True)
+    if r.returncode: stop("数据库读不到：" + r.stderr.strip())
+    return [int(x) for x in r.stdout.split()]
+def ask(path):
+    try: c = http.client.HTTPConnection("127.0.0.1", 58470, timeout=5); c.request("GET", path); return c.getresponse().status
+    except OSError: return 0
+def service():
+    """As launchd names it: `service` in the configuration, or the usual name."""
+    import config; return f"gui/{os.getuid()}/{config.service()}"
+def elsewhere():
+    """Where the service went that ran on this computer, or None. Only the configuration says so: a service that does not answer is broken, and not gone."""
+    import config
+    try: return config.moved()
+    except RuntimeError as e: stop(str(e))
+def known(): return not subprocess.run(["launchctl", "print", service()], capture_output=True).returncode
+def begin(): subprocess.run(["launchctl", "kickstart", "-k", service()], check=True, capture_output=True); time.sleep(1); return next((True for _ in range(60) if ask("/health") == 200 or time.sleep(.5)), False)
+def packages(m, at):
+    """What the service is built on, as `at` names it, into the environment that the live service runs in."""
+    lock = next((at / f for f in LOCK if (at / f).exists()), at / LOCK[0])
+    try: return not subprocess.run(["/opt/homebrew/bin/uv", "pip", "install", "-q", "--python", m / ".venv/bin/python", "-r", lock]).returncode
+    except OSError: return False
+def codex(m):
+    """Codex keeps a copy of the plugin."""
+    try: return not subprocess.run(["codex", "plugin", "add", "musagetes@musagetes"], cwd=m, capture_output=True, stdin=subprocess.DEVNULL, timeout=90).returncode
+    except (OSError, subprocess.TimeoutExpired): return False
+def go(branch, what):
+    at = folders(); m, w = at.get("main"), at.get(branch)
+    if not m or not w: stop(f"没有签出 {branch if m else 'main'} 的文件夹。")
+    if tidy(m): stop("main 的文件夹里有没提交的改动。")
+    gone = elsewhere()
+    if gone and known(): stop(f"配置里写着服务已搬到 {gone}，可是 launchd 里还有 {service()}。合进 main 它就会拿新页面配旧程序：先把它停掉，或从配置文件里去掉 moved。")
+    if not gone and not known(): stop(f"launchd 没有 {service()} 这个服务。它叫别的名字的话，写进配置文件的 service。")
+    git(m, "fetch", "-q", "origin"); old, new = git(m, "rev-parse", "main"), git(m, "rev-parse", f"refs/heads/{branch}")      # from here on these two count, not the names
+    if not git(m, "merge-base", "--is-ancestor", "origin/main", old, ok=False): stop("GitHub 上的 main 有这里没有的提交，先并进来。")
+    if not git(m, "merge-base", "--is-ancestor", old, new, ok=False): stop(f"{branch} 里没有最新的 main，先并进来再查：查过的必须就是上线的。")
+    check(w); steps = came(m, old, new)
+    for n in range(0 if gone else 120):                                                        # not while the person talks, or while something of theirs waits for its minute
+        if not (was := counts())[0]: break
+        if not n: print("上线：机主正在用，等他停下来。", flush=True)
+        time.sleep(5)
+    else: gone or stop("等了十分钟，机主一直在用。过一会儿再来，不用重查。")
+    why = f"{branch} 在这期间变了，查过的不是现在的样子。什么都没动，再来一次。"
+    def moved():
+        """The packages are read from the folder, so it has to stand there as it was checked. What cannot be found any more has moved too."""
+        try: return git(m, "rev-parse", f"refs/heads/{branch}") != new or git(w, "rev-parse", "HEAD") != new or bool(tidy(w))
+        except (SystemExit, OSError): return True
+    def other():
+        """Whether the service is no longer where it was at the beginning, here or gone. The checks take minutes."""
+        try: return elsewhere() != gone or known() == bool(gone)
+        except (SystemExit, OSError, ValueError): return True                     # what cannot be told is not as it was
+    def back(): return "" if not built or packages(m, m) else "但原来的依赖没装回去：照 main 的 requirements.lock 手动装好，在那以前别重启服务。"
+    if moved(): stop(why)
+    if steps and not gone and not saved(m, w): stop("数据库要升级，但备份没成。照 README 的 Settings 设好 `backup`，再来一次。")
+    if (built := held(m, old, *LOCK) != held(m, new, *LOCK)) and not packages(m, w): stop("新的依赖没装上，什么都没动。" + back())
+    if git(m, "rev-parse", "main") != old or tidy(m): stop("main 在这期间变了，什么都没动。再来一次。" + back())
+    if moved(): stop(why + back())
+    if other(): stop("在这期间，配置里的 moved 或 launchd 里的服务变了，和开始时不一样。什么都没动，再来一次。" + back())
+    log = Path.home() / ".local/state/musagetes/serve.log"; size = 0 if gone else log.stat().st_size
+    if not git(m, "merge", "--no-ff", "-m", f"Merge {branch}: {what}", "-m", MARK, new, ok=False): git(m, "merge", "--abort", ok=False); stop("合并没成，已撤掉，服务没有动。" + back())
+    mine = git(m, "rev-parse", "main")
+    home = git(m, "diff", "--name-only", old, new, "--", "site", "skills/style", "posthog")
+    if gone: return pushed(m, old, f"代码进了 main，云端还没更新：{gone} 还是原来那一版。" + (f"\n这一版有数据库的新步骤，云端发布前先备份：{'、'.join(steps)}\n" if steps else "") + f"接下来照你更新那里的办法把 {mine} 放上去。" + "".join("\n" + l.replace("COMMIT", mine) for f in ("after.txt", *(["after-site.txt"] if home else []), "after-walk.txt") if (m / "cloud" / f).is_file() for l in (m / "cloud" / f).read_text().splitlines()))
+    if steps and subprocess.run([m / "musagetes", "setup"]).returncode: stop("数据库升级没成。代码已并进 main，服务还是旧的在跑：先看上面的错误，别重启。")
+    fine = begin(); now = counts() if fine else []; time.sleep(5); said = log.read_bytes()[size:].decode(errors="replace"); wrong = [l for l in said.splitlines() if " HEAD " not in l and re.search(r"Traceback|Error\b| 5\d\d$", l)]
+    no = [x for x, bad in (("服务没有起来", not fine), ("没登记的地址有人应", fine and ask("/api/nothing-here") != 404), (f"数据变少了：{was[1:]} → {now[1:]}", fine and any(b < a for a, b in zip(was[1:], now[1:]))), ("日志里有错：" + " / ".join(wrong[:3]), wrong)) if bad]
+    if no and git(m, "rev-parse", "main") != mine: stop("；".join(no) + "。main 上已有别人的新提交，所以没有自动退回，也没有推送。")
+    if no and not steps:
+        git(m, "reset", "-q", "--keep", old); lost = back()                     # never started again on packages that are not its own
+        stop("；".join(no) + "。代码已退回上一版，没有推送。" + (f"{lost}现在没有再重启，服务可能是坏的。" if lost else "" if begin() else "上一版的服务也没有起来，马上看日志。"))
+    if no: stop("；".join(no) + "。数据库已升级，没有自动退回，也没有推送。")
+    pushed(m, old, f"好了，{git(m, 'rev-parse', '--short', 'main')}。{was[1:]} → {now[1:]}")
+def saved(m, w):
+    """A copy of the database and the files before a new step: by the program that this copy has for it, else the one of every night, now. That is taken from what is about to come (w): an older one may say nothing when it made none."""
+    own = m / "monitor/backup.py"
+    return not subprocess.run(["/opt/homebrew/bin/python3", "-B", own] if own.is_file() else [w / ".venv/bin/python", "-c", "import clock; clock.backup(True)"], cwd=(m if own.is_file() else w) / "server").returncode
+def pushed(m, old, said):
+    git(m, "push", "-q", "origin", "main"); print("上线：" + said); "looked" in kept() or keep(looked=old)
+    if git(m, "diff", "--name-only", old, "main", "--", "plugin") and not codex(m): print("上线：Codex 那份插件没更新，手动跑 codex plugin add musagetes@musagetes。")
+    after(m)
+def kept(): return json.loads(POST.read_text()) if POST.exists() else {}
+def keep(**x): KEPT.mkdir(parents=True, exist_ok=True); POST.write_text(json.dumps({**kept(), **x}))
+def after(m):
+    k = kept(); since = k.get("looked"); new = git(m, "log", "--first-parent", "--format=%h %s", f"{since}..main" if since else "-1", "main").splitlines()
+    if not new: print("上线后测试：没有还没看过的版本。"); return
+    if k.get("off", 0) > time.time(): print(f"上线后测试：关着，{time.strftime('%m-%d %H:%M', time.localtime(k['off']))} 自己恢复。攒着 {len(new)} 个版本。"); return
+    ids = sorted({i for l in git(m, "log", "--format=%B", f"{since}..main" if since else "main~1..main").splitlines() if l.startswith("Capability:") for i in re.split(r",\s*", l[11:].strip()) if i and i != "none"})
+    print("上线后测试：还没看过\n  " + "\n  ".join(new) + f"\n动过的能力：{'、'.join(ids) or '没有'}\n现在做：起一份试用的（.venv/bin/python test/trial.py），按 massive-bug-miner 派两名互不通气的操作员各 5 分钟和一名调查员，再 tools/release post done 报告。不碰正在用的服务，不自动开 issue。")
+def post(a):
+    m = folders()["main"]
+    if a[:1] == ["off"]:
+        if len(a) != 2 or not (t := re.fullmatch(r"(\d+)([hd])", a[1])) or not 0 < (s := int(t[1]) * (3600 if t[2] == "h" else 86400)) <= 7 * 86400: stop("写关多久，最长 7 天，例如 off 8h。")
+        keep(off=time.time() + s)
+    elif a[:1] == ["done"]:
+        if len(a) != 2 or not Path(a[1]).is_file(): stop("写报告在哪里。")
+        keep(looked=git(m, "rev-parse", "main"), report=str(Path(a[1]).resolve()), off=0)
+    elif a: sys.exit(__doc__)
+    after(m)
+def leaves(url):
+    """A copy that has private/repository anywhere in its history goes to the one repository named there, by its name of today or one of before in a line of its own, whatever is pushed: an old branch from before private/ says as much. The public copy never had that file, and goes where it likes."""
+    f = "private/repository"
+    if not git(REPO, "rev-list", "-1", "--full-history", "--all", "HEAD", "--", f): return
+    home = (REPO / f).read_text().split() if (REPO / f).is_file() else []
+    names = "|".join(map(re.escape, home))                                  # by itself: before 3.12 no Python reads it inside the next line
+    if home and re.fullmatch(rf"(?:(?:https|ssh)://)?(?:[^/@]+@)?(?:ssh\.)?github\.com(?::\d+)?[:/](?:{names})(?:\.git)?/?", url, re.I): return
+    stop(f"没有推。这份仓库的历史里有 private/，只能推到 {home[0] if home else f + ' 写的那个仓库，而这里没有这个文件'}，不能推到 {re.sub('//[^/@]+@', '//', url)}。公开的那份用 private/publish.py 另外导出。")
+def main(a):
+    if a == ["check"]: check(REPO)
+    elif a[:1] == ["post"]: post(a[1:])
+    elif a[:1] == ["push"]:                                                     # asked by the hook: git tells it what is to go where
+        new = [l for l in sys.stdin.read().splitlines() if set(l.split()[1]) != {"0"}]                # a branch that is deleted there takes nothing along
+        if new: leaves(a[2] if len(a) > 2 else "")
+        for l in new:
+            mine, sha, theirs, _ = l.split()
+            if theirs == "refs/heads/main" and not passed(REPO, sha): stop("main 上这一版没查过，不推。用 tools/release 上线。")
+    elif len(a) == 2 and not a[0].startswith("-"): go(*a)
+    else: sys.exit(__doc__)
+if __name__ == "__main__": main(sys.argv[1:])

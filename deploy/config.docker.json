@@ -1,0 +1,8 @@
+{
+  "backup": { "to": "/backup" },
+  "speech": {
+    "app_id_command": "printenv SPEECH_APP_ID",
+    "access_key_command": "printenv SPEECH_ACCESS_KEY",
+    "stream": "volc.seedasr.sauc.duration"
+  }
+}

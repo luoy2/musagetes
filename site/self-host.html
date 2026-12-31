@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Run Musagetes on your own network</title>
+<meta name="description" content="Three ways to run Musagetes yourself. Reports and recordings stay on your own machine.">
+<meta name="theme-color" content="#ffc931" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#1d1a12" media="(prefers-color-scheme:dark)">
+<link rel="canonical" href="{{SITE}}/self-host">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="preload" href="/figtree-800.woff2" as="font" type="font/woff2" crossorigin>
+<meta property="og:type" content="website"><meta property="og:url" content="{{SITE}}/self-host"><meta property="og:title" content="Run Musagetes on your own network"><meta property="og:description" content="Reports and recordings stay on your own machine.">
+<style>
+@font-face{font-family:Disp;font-weight:800;font-display:swap;src:url(/figtree-800.woff2) format("woff2")}
+:root{color-scheme:light dark;--floor:#ffc931;--shade:#e2a90f;--man:#141414;--onfloor:#141414;--paper:#fff;--bg:#fff;--fg:#141414;--sub:#55534e;--line:#dfdedb;--soft:#f3f2f0;--fill:#ffe9a8;--g:clamp(20px,4.6vw,72px)}
+@media(prefers-color-scheme:dark){:root{--floor:#1d1a12;--shade:#100e09;--man:#ffc931;--onfloor:#fbf4e2;--paper:#fbf4e2;--bg:#111110;--fg:#f2f1ee;--sub:#aeaba3;--line:#35332e;--soft:#1f1e1b;--fill:#4a3c10}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font:400 17px/1.6 -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+::selection{background:#141414;color:#ffc931}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;touch-action:manipulation}
+a{color:inherit;text-decoration-thickness:1.5px;text-underline-offset:.24em}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+h1,h2,h3,.name,.pick b{font-family:Disp,"Helvetica Neue",Arial,sans-serif;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.in{max-width:1000px;margin:0 auto}
+code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.88em}
+header{background:var(--floor);color:var(--onfloor);padding:14px var(--g) clamp(28px,4vw,52px)}
+header nav{display:flex;justify-content:space-between;align-items:center}
+header nav a{display:inline-flex;align-items:center;min-height:44px;font-weight:500;text-decoration:none}
+header nav a:hover{text-decoration:underline}
+header .name{font-size:23px;font-weight:800;letter-spacing:-.035em}
+.top{display:grid;grid-template-columns:1fr minmax(0,440px);gap:24px clamp(28px,5vw,72px);align-items:center;margin-top:clamp(20px,2.6vw,34px)}
+h1{font-size:clamp(34px,4.1vw,56px);line-height:1.14;letter-spacing:-.03em}
+.map{display:block;width:100%;height:auto}
+.map text{font:600 14.500px -apple-system,system-ui,sans-serif;fill:var(--onfloor)}
+main{padding:clamp(24px,3vw,40px) var(--g) clamp(64px,8vw,110px)}
+.pick{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.pick a{display:grid;align-content:start;gap:2px;padding:16px 20px 18px;border-radius:16px;background:var(--soft);text-decoration:none;line-height:1.4}
+.pick b{font-size:clamp(20px,2vw,25px)}
+.pick i{font-style:normal;margin-top:8px;font-weight:600}
+.pick a:hover{background:var(--fill)}
+.pick [aria-current]{background:var(--man);color:var(--bg)}
+.pick a:focus-visible{outline-color:var(--fg)}
+h2{font-size:clamp(28px,3.2vw,42px);line-height:1.2;margin:clamp(44px,5vw,68px) 0 14px}
+.one .way h2{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);margin:0}
+.way{margin-top:26px}
+.need{padding-left:22px}
+p+.need{margin-top:12px}
+.need li{padding:3px 0}
+ol{list-style:none;padding:0;counter-reset:s;margin-top:22px}
+ol>li{counter-increment:s;position:relative;padding:26px 0 30px 76px;border-top:1px solid var(--line)}
+ol>li::before{content:counter(s);position:absolute;left:0;top:19px;width:48px;height:48px;border-radius:50%;background:#ffc931;color:#141414;display:grid;place-items:center;font:800 23px/1 Disp,"Helvetica Neue",Arial,sans-serif}
+h3{font-size:clamp(20px,1.9vw,24px);line-height:1.35;margin-bottom:10px}
+#speech h3{margin-top:30px}
+p+p,.cmd+p,p+.cmd,.cmd+.cmd,.ok+p,.ok+.cmd,details{margin-top:12px}
+.cmd{position:relative;background:var(--soft);border-radius:12px}
+.cmd pre{padding:15px 60px 15px 16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.6}
+.cmd pre code{font-size:inherit}
+.cmd span{display:block;padding-left:1.4em;text-indent:-1.4em}
+.file span{padding:0;text-indent:0}
+.copy span{padding:0;text-indent:0}
+.file b{display:block;padding:11px 60px 0 16px;font:600 14.500px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
+.file pre{padding-top:5px}
+mark{background:var(--fill);color:inherit;border-radius:4px;padding:1px 2px}
+.copy{position:absolute;right:4px;top:4px;width:46px;height:46px;display:grid;place-items:center;border-radius:10px}
+.copy:hover{background:var(--line)}
+.copy svg{width:21px;height:21px}
+.copy .ok,.done .cp{display:none}
+.done .ok{display:block}
+p.ok{position:relative;padding-left:32px;font-weight:500}
+p.ok::before{content:"";position:absolute;left:5px;top:.32em;width:8px;height:14px;border:solid currentColor;border-width:0 3px 3px 0;border-radius:1px;transform:rotate(42deg)}
+summary{min-height:44px;display:inline-flex;align-items:center;font-weight:600;cursor:pointer;text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:.24em;list-style:none}
+summary::-webkit-details-marker{display:none}
+details[open]{padding-bottom:6px}
+main p a,dd a,.need a{display:inline-block;padding:9px 0;margin:-9px 0;font-weight:500}
+dl{display:grid;grid-template-columns:130px minmax(0,1fr);border-bottom:1px solid var(--line);margin-top:18px}
+dt,dd{padding:13px 0;border-top:1px solid var(--line)}
+dt{font-weight:600}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:top;padding:13px 20px 13px 0;border-top:1px solid var(--line);font-weight:400}
+thead th{border:0;font-weight:600;color:var(--sub);padding-bottom:9px}
+tbody th{font-weight:600;width:38%}
+td{width:31%}
+footer{border-top:1px solid var(--line);padding:22px var(--g) 40px}
+footer .in{display:flex;flex-wrap:wrap;gap:4px 34px;justify-content:space-between}
+footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:500}
+@media(max-width:760px){
+ body{font-size:16.500px}
+ .top{grid-template-columns:1fr}
+ .map{max-width:440px}
+ .pick{grid-template-columns:1fr;gap:9px}
+ .pick a{grid-template-columns:1fr auto;padding:13px 18px 14px}.pick span{grid-column:1;grid-row:2}.pick i{grid-column:2;grid-row:1;margin:0;align-self:center}
+ .pick a:last-child i{grid-column:1/3;grid-row:3;margin-top:2px}
+ ol>li{padding-left:0}ol>li::before{position:static;width:38px;height:38px;font-size:19px;margin-bottom:12px}
+ .cmd pre{font-size:14px}
+ dl{grid-template-columns:1fr}dt{padding-bottom:0}dd{border:0;padding-top:2px}
+ table,tbody,tr,th,td{display:block;width:auto!important}thead{display:none}
+ tr{border-top:1px solid var(--line);padding:13px 0}tbody th,td{border:0;padding:0 0 3px}
+ td::before{font-weight:400;color:var(--sub)}td:nth-child(2)::before{content:"Goes to: "}td:nth-child(3)::before{content:"To stop it: "}
+}
+</style>
+</head>
+<body>
+<header><div class="in">
+<nav aria-label="Site"><a class="name" href="/">Musagetes</a><a href="https://github.com/sino-aesthetics/musagetes">GitHub</a></nav>
+<div class="top"><h1>Reports and recordings stay on your own machine</h1>
+<svg class="map" viewBox="0 0 444 300" role="img" aria-label="Inside your network: your phone, your agents, and the computer that holds reports, recordings and the database. Arrows lead out to speech, notifications and the agent’s model.">
+<g fill="none" stroke="var(--man)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<rect x="3" y="3" width="296" height="294" rx="30"/>
+<path d="M94 216v-44M205 216v-44" />
+<path stroke-dasharray="1 9" d="M299 66h30M299 150h30M299 234h30"/><path d="m326 58 9 8-9 8M326 142l9 8-9 8M326 226l9 8-9 8"/>
+</g>
+<rect x="66" y="40" width="168" height="128" rx="14" fill="var(--shade)" transform="translate(5 6)"/>
+<rect x="66" y="40" width="168" height="128" rx="14" fill="var(--paper)" stroke="var(--man)" stroke-width="3.500"/>
+<path d="M66 64h168" stroke="var(--man)" stroke-width="3"/>
+<g fill="#141414"><circle cx="80" cy="52" r="3"/><circle cx="91" cy="52" r="3"/><circle cx="102" cy="52" r="3"/></g>
+<g style="fill:#141414"><text x="84" y="91" style="fill:#141414">Reports</text><text x="84" y="119" style="fill:#141414">Recordings</text><text x="84" y="147" style="fill:#141414">Answers</text></g>
+<g stroke="#141414" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"><path d="m200 86 5 5 9-10M200 114l5 5 9-10M200 142l5 5 9-10"/></g>
+<rect x="77" y="216" width="34" height="56" rx="8" fill="var(--paper)" stroke="var(--man)" stroke-width="3.500"/><path d="M89 263h10" stroke="#141414" stroke-width="3" stroke-linecap="round"/>
+<g fill="var(--man)"><circle cx="205" cy="232" r="13"/><rect x="189" y="243" width="32" height="17" rx="8.500"/><rect x="184" y="257" width="42" height="16" rx="8"/><circle cx="244" cy="238" r="11"/><rect x="230" y="248" width="28" height="14" rx="7"/><rect x="226" y="259" width="36" height="14" rx="7"/></g>
+<g fill="var(--floor)"><circle cx="200" cy="231" r="2"/><circle cx="210" cy="231" r="2"/><circle cx="240" cy="237" r="1.800"/><circle cx="248" cy="237" r="1.800"/></g>
+<text x="20" y="30">Your network</text>
+<text x="344" y="71">Speech</text><text x="344" y="155">Notifications</text><text x="344" y="230">Your agent’s</text><text x="344" y="248">model</text>
+</svg></div>
+</div></header>
+<main><div class="in">
+<nav class="pick" aria-label="Three ways">
+<a href="#mac"><b>Mac</b><span>with Tailscale</span><i>7 steps</i></a>
+<a href="#linux"><b>Linux</b><span>with Docker and Tailscale</span><i>6 steps</i></a>
+<a href="#office"><b>Office network</b><span>your own domain and certificate</span><i>9 steps, not tried yet</i></a>
+</nav>
+<section class="way" id="mac" aria-labelledby="mac-name"><h2 id="mac-name">A Mac with Tailscale</h2>
+<ul class="need"><li>A Mac that stays on</li><li><a href="https://brew.sh">Homebrew</a></li><li><a href="https://tailscale.com">Tailscale</a> on the Mac and the phone, signed in to the same account</li></ul>
+<ol>
+<li><h3>Install what it needs</h3><div class="cmd"><pre><code><span>brew install uv ffmpeg rsync postgresql@17
+</span><span>env PATH=/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin /bin/sh -c 'command -v tailscale'</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The last line is a path that ends in <code>tailscale</code>.</p><details><summary>No path?</summary><p>With the app from Tailscale’s own site: Settings, CLI integration, Install Now. With the app from the App Store, run this:</p><div class="cmd"><pre><code><span>(set -C; f="$(brew --prefix)/bin/tailscale" &amp;&amp; [ ! -L "$f" ] &amp;&amp; printf '#!/bin/sh\nexec env TAILSCALE_BE_CLI=1 /Applications/Tailscale.app/Contents/MacOS/Tailscale "$@"\n' &gt; "$f" &amp;&amp; chmod +x "$f")</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div></details></li>
+<li><h3>Get the program</h3><p>Choose a folder that can stay where it is: the service and the plugins run from it.</p><div class="cmd"><pre><code><span>git clone https://github.com/sino-aesthetics/musagetes &amp;&amp; cd musagetes
+</span><span>uv venv --python 3.12 .venv &amp;&amp; uv pip install --python .venv/bin/python -r server/requirements.lock
+</span><span>mkdir -p ~/.local/bin ~/Library/LaunchAgents &amp;&amp; ln -s "$PWD/musagetes" ~/.local/bin/musagetes
+</span><span>echo 'export PATH="$HOME/.local/bin:$PATH"' &gt;&gt; ~/.zprofile &amp;&amp; . ~/.zprofile
+</span><span>musagetes --help</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The last command lists what <code>musagetes</code> can do.</p></li>
+<li><h3>Make the database</h3><div class="cmd"><pre><code><span>musagetes setup</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It says <code>the database is ready</code>, and that there is no backup yet.</p></li>
+<li><h3>Start the service</h3><div class="cmd"><pre><code><span>cp deploy/app.musagetes.plist ~/Library/LaunchAgents/
+</span><span>launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/app.musagetes.plist
+</span><span>curl -sS --retry 9 --retry-connrefused http://127.0.0.1:58470/health</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The last line is <code>{"ok": true}</code>. From now on it starts by itself when you log in.</p></li>
+<li><h3>Give it an address</h3><div class="cmd"><pre><code><span>tailscale serve --bg --https=8443 http://127.0.0.1:58470
+</span><span>tailscale serve status</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints your address, like <code>https://your-mac.your-tailnet.ts.net:8443</code>. Only your tailnet can open it.</p><details><summary>It asks you to turn on HTTPS?</summary><p>Tailscale asks this once for your whole tailnet. Open the link it shows, agree, and run both lines again.</p></details></li>
+<li><h3>Open it on the phone</h3><p>Open that address with Tailscale switched on. On an iPhone use Safari: the app shows how to put it on the Home Screen. Open it from there, tap the bell and allow notifications.</p><p class="ok">The bell is gone.</p></li>
+<li><h3>Connect your agents</h3><p>In the <code>musagetes</code> folder, for the agents you use:</p><div class="cmd"><pre><code><span>claude plugin marketplace add "$PWD" &amp;&amp; claude plugin install musagetes@musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>codex plugin marketplace add "$PWD" &amp;&amp; codex plugin add musagetes@musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>Start a new session and tell the agent:</p><div class="cmd"><pre><code><span>Ask me through Musagetes which tea I want.</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The question is on your phone. Tap an answer, and the session goes on with it.</p><details><summary>An agent on another computer?</summary><p>That computer has to be signed in to Tailscale as the same user. On the Mac, add your address to <code>~/.config/musagetes/config.json</code>, right after the first <code>{</code>:</p><div class="cmd"><pre><code><span>"address": "<mark>https://your-mac.your-tailnet.ts.net:8443</mark>",</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>On the other computer, look first. Only where the answer is that there is none, add it, and agree in the browser there.</p><div class="cmd"><pre><code><span>claude mcp get musagetes
+</span><span>codex mcp get musagetes --json</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>claude mcp add --transport http --scope user musagetes <mark>https://your-mac.your-tailnet.ts.net:8443</mark>/mcp
+</span><span>claude mcp login musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>codex mcp add musagetes --url <mark>https://your-mac.your-tailnet.ts.net:8443</mark>/mcp</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div></details><details><summary>A backup?</summary><p>Until there is one, the phone reminds you once a day. Add a folder on another disk to <code>~/.config/musagetes/config.json</code>, right after the first <code>{</code>. It is filled each night after four.</p><div class="cmd"><pre><code><span>"backup": { "to": "<mark>/Volumes/other-disk/musagetes</mark>" },</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div></details></li>
+</ol></section>
+<section class="way" id="linux" aria-labelledby="linux-name"><h2 id="linux-name">Linux with Docker</h2>
+<p>We went through the Docker part on Ubuntu on ARM, up to a browser that was signed in, with Caddy in front. A phone, Tailscale in front, and x86 were not tried yet.</p><ul class="need"><li>A Linux computer that stays on</li><li>Docker with Compose</li><li><a href="https://tailscale.com">Tailscale</a> on that computer, the phones, and the computers where agents run</li></ul>
+<ol>
+<li><h3>Give it an address</h3><div class="cmd"><pre><code><span>tailscale serve --bg --https=8443 http://127.0.0.1:58470
+</span><span>tailscale serve status</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints your address, like <code>https://box.your-tailnet.ts.net:8443</code>. Only your tailnet can open it.</p><details><summary>Access denied, or it asks for HTTPS?</summary><p>If access is denied, put <code>sudo</code> in front. If it asks you to turn on HTTPS, open the link it shows and agree, once for your whole tailnet. Then run both lines again.</p></details></li>
+<li><h3>Get the program, with the backup on another disk</h3><div class="cmd"><pre><code><span>git clone https://github.com/sino-aesthetics/musagetes &amp;&amp; cd musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd file"><b>compose.override.yaml</b><pre><code><span>services:
+</span><span>  musagetes:
+</span><span>    volumes: ["./config.json:/app/config.docker.json:ro"]
+</span><span>volumes:
+</span><span>  backup: { driver_opts: { type: none, o: bind, device: <mark>/mnt/other/musagetes</mark> } }</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>sudo mkdir -p <mark>/mnt/other/musagetes</mark> &amp;&amp; sudo chown 10001 <mark>/mnt/other/musagetes</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div></li>
+<li><h3>Start it</h3><div class="cmd"><pre><code><span>./start <mark>https://box.your-tailnet.ts.net:8443</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>It asks for a speech key. Without one you can still tap and type: press Enter.</p><p class="ok">It prints your address and a link to sign in. The link works once, within a day.</p></li>
+<li><h3>Sign in on the phone</h3><p>Switch Tailscale on. Open the link in the phone’s browser and tap <b>Go</b>. On an iPhone use Safari: the app then shows how to put it on the Home Screen.</p><p>The Home Screen app signs in separately. In Safari, tap the small figure at the top, then <b>Add a phone or browser</b>. Type the code it shows into the Home Screen app, then tap the bell and allow notifications.</p><p class="ok">The bell is gone.</p><details><summary>For somebody else, or the link is used up?</summary><div class="cmd"><pre><code><span>docker compose exec musagetes musagetes invite <mark>Anna</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div></details></li>
+<li><h3>Connect your agents</h3><p>On every computer where an agent runs, look first:</p><div class="cmd"><pre><code><span>claude mcp get musagetes
+</span><span>codex mcp get musagetes --json</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>Only where the answer is that there is none:</p><div class="cmd"><pre><code><span>claude mcp add --transport http --scope user musagetes <mark>https://box.your-tailnet.ts.net:8443</mark>/mcp
+</span><span>claude mcp login musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>codex mcp add musagetes --url <mark>https://box.your-tailnet.ts.net:8443</mark>/mcp</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>The browser opens. Tap <b>Allow</b>, then start a new session and tell the agent:</p><div class="cmd"><pre><code><span>Ask me through Musagetes which tea I want.</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The question is on your phone. Tap an answer, and Claude Code goes on with it. Codex sees it while it waits, or after your next message.</p></li>
+<li><h3>Keep the keys that are in no backup</h3><div class="cmd"><pre><code><span>mkdir -p -m 700 ~/musagetes-keys
+</span><span>docker compose cp musagetes:/state/seal.key ~/musagetes-keys/ &amp;&amp; docker compose cp musagetes:/state/vapid.pem ~/musagetes-keys/
+</span><span>cp .env ~/musagetes-keys/env
+</span><span>ls ~/musagetes-keys</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It lists <code>env</code>, <code>seal.key</code> and <code>vapid.pem</code>. Keep a copy of that folder on another computer.</p></li>
+</ol></section>
+<section class="way" id="office" aria-labelledby="office-name"><h2 id="office-name">An office network</h2>
+<p><b>We have not gone through these steps ourselves yet.</b></p><ul class="need"><li>A Linux computer that stays on, with Docker, Compose and Caddy</li><li>A domain of yours, and somebody who runs its DNS</li><li>Phones on the office network or its VPN, with access to the internet for notifications</li></ul>
+<ol>
+<li><h3>Get the program and make two passwords</h3><div class="cmd"><pre><code><span>git clone https://github.com/sino-aesthetics/musagetes &amp;&amp; cd musagetes
+</span><span>(umask 077; for n in POSTGRES_PASSWORD MUSAGETES_PASSWORD; do echo "$n=$(openssl rand -hex 24)"; done &gt; .env)
+</span><span>echo "TZ=<mark>Europe/Berlin</mark>" &gt;&gt; .env
+</span><span>cut -d= -f1 .env</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The last line prints three names: <code>POSTGRES_PASSWORD</code>, <code>MUSAGETES_PASSWORD</code>, <code>TZ</code>.</p></li>
+<li><h3>Point a name at it</h3><p>In the DNS of your office, add an A record for the name, with the internal address of that computer.</p><div class="cmd"><pre><code><span>nslookup <mark>musagetes.example.org</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">From another computer it prints that internal address.</p></li>
+<li><h3>Get a certificate for the name</h3><p>From an authority that phones trust. One that checks by a DNS record needs no way in from the internet. Put the certificate with its chain, and its key, where Caddy can read them.</p><div class="cmd"><pre><code><span>openssl x509 -in <mark>/etc/caddy/musagetes.pem</mark> -noout -subject -enddate</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints the day it ends. Renew it before then.</p></li>
+<li><h3>Put Caddy in front</h3><div class="cmd file"><b>/etc/caddy/Caddyfile</b><pre><code><span><mark>musagetes.example.org</mark> {
+</span><span>    tls <mark>/etc/caddy/musagetes.pem</mark> <mark>/etc/caddy/musagetes.key</mark>
+</span><span>    reverse_proxy 127.0.0.1:58470 {
+</span><span>        header_up -Tailscale-User-Login
+</span><span>    }
+</span><span>}</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>sudo systemctl reload caddy
+</span><span>curl -sS -o /dev/null -w '%{http_code}\n' https://<mark>musagetes.example.org</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints <code>502</code>: Caddy answers, and the service is not there yet. Keep the <code>header_up</code> line.</p></li>
+<li><h3>Write the settings</h3><div class="cmd file"><b>config.json</b><pre><code><span>{
+</span><span>  "address": "<mark>https://musagetes.example.org</mark>",
+</span><span>  "sign_in": { "with": "code" },
+</span><span>  "backup": { "to": "/backup" }
+</span><span>}</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd file"><b>compose.override.yaml</b><pre><code><span>services:
+</span><span>  musagetes:
+</span><span>    volumes: ["./config.json:/app/config.docker.json:ro"]
+</span><span>volumes:
+</span><span>  backup: { driver_opts: { type: none, o: bind, device: <mark>/mnt/other/musagetes</mark> } }</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>chmod 644 config.json &amp;&amp; python3 -m json.tool config.json
+</span><span>sudo mkdir -p <mark>/mnt/other/musagetes</mark> &amp;&amp; sudo chown 10001 <mark>/mnt/other/musagetes</mark>
+</span><span>docker compose config --quiet</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints the first file back, and nothing after it. The backup goes to another disk.</p></li>
+<li><h3>Start it</h3><div class="cmd"><pre><code><span>docker compose up -d
+</span><span>curl -sS --retry 9 --retry-all-errors http://127.0.0.1:58470/health</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The last line is <code>{"ok": true}</code>.</p></li>
+<li><h3>Sign in on the phone</h3><div class="cmd"><pre><code><span>docker compose exec musagetes musagetes invite <mark>Anna</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It prints a link. It works once, within a day.</p><p>Join the office network. Open the link in the phone’s browser and tap <b>Go</b>. On an iPhone use Safari: the app then shows how to put it on the Home Screen.</p><p>The Home Screen app signs in separately. In Safari, tap the small figure at the top, then <b>Add a phone or browser</b>. Type the code it shows into the Home Screen app, then tap the bell and allow notifications.</p><p class="ok">The bell is gone.</p></li>
+<li><h3>Connect your agents</h3><p>On every computer where an agent runs, look first:</p><div class="cmd"><pre><code><span>claude mcp get musagetes
+</span><span>codex mcp get musagetes --json</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>Only where the answer is that there is none:</p><div class="cmd"><pre><code><span>claude mcp add --transport http --scope user musagetes <mark>https://musagetes.example.org</mark>/mcp
+</span><span>claude mcp login musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><div class="cmd"><pre><code><span>codex mcp add musagetes --url <mark>https://musagetes.example.org</mark>/mcp</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p>The browser opens. Tap <b>Allow</b>, then start a new session and tell the agent:</p><div class="cmd"><pre><code><span>Ask me through Musagetes which tea I want.</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">The question is on your phone. Tap an answer, and Claude Code goes on with it. Codex sees it while it waits, or after your next message.</p></li>
+<li><h3>Keep the keys that are in no backup</h3><div class="cmd"><pre><code><span>mkdir -p -m 700 ~/musagetes-keys
+</span><span>docker compose cp musagetes:/state/seal.key ~/musagetes-keys/ &amp;&amp; docker compose cp musagetes:/state/vapid.pem ~/musagetes-keys/
+</span><span>cp .env ~/musagetes-keys/env
+</span><span>ls ~/musagetes-keys</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div><p class="ok">It lists <code>env</code>, <code>seal.key</code> and <code>vapid.pem</code>. Keep a copy of that folder on another computer.</p></li>
+</ol></section>
+
+<section id="speech"><h2>Speech</h2>
+<p><b>None.</b> Questions, taps and typed answers work. Talking over a report does not.</p>
+<p><b>Your own key.</b> The sound goes to the service you choose, with a short list of terms from the page. Nothing that turns speech into text on your own computer is built in yet.</p>
+<dl>
+<dt>Gemini</dt><dd><code>"vendor": "gemini"</code><br>Turn on billing for the project first. Without it, Google uses what you send to improve its products, and people may read it.</dd>
+<dt>OpenAI</dt><dd><code>"vendor": "openai"</code><br>Not tried with a real key yet.</dd>
+<dt>Grok</dt><dd><code>"vendor": "grok"</code><br>Not tried with a real key yet.</dd>
+<dt>Doubao</dt><dd><code>"vendor": "doubao"</code><br>For an account with one API key and streaming recognition. <a href="https://github.com/sino-aesthetics/musagetes#settings">With an app id and an access key</a></dd>
+</dl>
+<h3>On a Mac</h3>
+<p>Paste the line, copy the key, and only then press Enter.</p>
+<div class="cmd"><pre><code><span>(set -C; umask 077; pbpaste &gt; ~/.config/musagetes/speech.key)</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div>
+<p>Add this to <code>~/.config/musagetes/config.json</code>, right after the first <code>{</code>. It counts at once.</p>
+<div class="cmd"><pre><code><span>"speech": { "vendor": "<mark>gemini</mark>", "key_command": "cat ~/.config/musagetes/speech.key" },</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div>
+<h3>With Docker</h3>
+<p>Add the first line to <code>.env</code>. In <code>config.json</code>, put the second in place of the whole <code>"speech": { … }</code> at the end. Then run the third. Speech from a container was not tried with a real key yet.</p>
+<div class="cmd"><pre><code><span>SPEECH_KEY=<mark>your key</mark></span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div>
+<div class="cmd"><pre><code><span>"speech": { "vendor": "<mark>gemini</mark>", "key_command": "printenv SPEECH_KEY" }</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div>
+<div class="cmd"><pre><code><span>docker compose up -d &amp;&amp; docker compose restart musagetes</span></code></pre><button class="copy" data-copy="command"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g class="cp"><rect x="3.5" y="8" width="12.5" height="12.5" rx="2"/><path d="M8 8V5.500a2 2 0 0 1 2-2h8.500a2 2 0 0 1 2 2V14a2 2 0 0 1-2 2H16"/></g><path class="ok" d="m4.500 12.800 5 5L19.500 7"/></svg><span class="sr">Copy</span></button></div>
+</section>
+
+<section id="leaves"><h2>What still leaves your network</h2>
+<table>
+<thead><tr><th>What</th><th>Where it goes</th><th>How to stop it</th></tr></thead>
+<tbody>
+<tr><th>Your voice, with a short list of terms from the page</th><td>The speech service you choose</td><td>Use no speech</td></tr>
+<tr><th>Reports and your answers, as your agent reads them</th><td>The company behind your agent’s model</td><td>We cannot. Only an agent whose model runs on your own computer does</td></tr>
+<tr><th>Notifications, encrypted</th><td>Apple, Google or Mozilla</td><td>Do not turn them on</td></tr>
+<tr><th>Device names and addresses, not what you send</th><td>Tailscale</td><td>Take the office network</td></tr>
+<tr><th>The name in the certificate</th><td>A public list of certificates</td><td>Choose a name that says nothing</td></tr>
+<tr><th>Downloads, when you install and update</th><td>GitHub and the places the packages come from</td><td>Update when you want to</td></tr>
+</tbody></table>
+</section>
+</div></main>
+<footer><div class="in"><a href="https://github.com/sino-aesthetics/musagetes/blob/main/docs/self-hosting.md">Backups, updates and every setting</a><a href="/">Musagetes</a></div></footer>
+<div class="sr" role="status" id="live"></div>
+<script>
+const $=s=>document.querySelector(s),live=$('#live')
+/* one way at a time; without a script all three stand below each other */
+const ways=[...document.querySelectorAll('.way')],links=[...document.querySelectorAll('.pick a')]
+function show(id){if(!ways.some(w=>w.id==id))id='mac';ways.forEach(w=>w.hidden=w.id!=id);links.forEach(a=>a.hash=='#'+id?a.setAttribute('aria-current','true'):a.removeAttribute('aria-current'))}
+links.forEach(a=>a.addEventListener('click',e=>{if(e.metaKey||e.ctrlKey||e.shiftKey)return;e.preventDefault();history.replaceState(null,'',a.hash);show(a.hash.slice(1))}))
+addEventListener('hashchange',()=>show(location.hash.slice(1)))
+document.documentElement.classList.add('one');show(location.hash.slice(1))
+async function put(t){
+ try{await navigator.clipboard.writeText(t);return true}catch{}
+ try{const a=document.createElement('textarea');a.value=t;a.readOnly=true;a.style.cssText='position:fixed;top:0;left:0;opacity:0;font-size:16px';document.body.append(a);const had=document.activeElement;a.select();a.setSelectionRange(0,t.length);const ok=document.execCommand('copy');a.remove();had&&had.focus({preventScroll:true});return ok}catch{return false}
+}
+document.querySelectorAll('[data-copy]').forEach(b=>{let t;b.onclick=async()=>{const code=b.parentElement.querySelector('code'),ok=await put(code.textContent);clearTimeout(t)
+ if(ok)b.classList.add('done');else{const r=document.createRange();r.selectNodeContents(code);const g=getSelection();g.removeAllRanges();g.addRange(r)}
+ live.textContent=ok?'Copied':'Selected. Copy it by hand';t=setTimeout(()=>{b.classList.remove('done');live.textContent=''},2400)}})
+</script>
+</body>
+</html>

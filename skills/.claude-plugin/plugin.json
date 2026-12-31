@@ -1,0 +1,6 @@
+{
+ "name": "musagetes-skills",
+ "version": "0.1.2",
+ "description": "Three skills that show what they found and change nothing before a yes: massive-bug-miner tries your product as a user would, capability-map lists what it can do and which tests prove it, slim-ci cuts CI minutes. Text, templates and scripts only: nothing here runs by itself",
+ "license": "MIT"
+}

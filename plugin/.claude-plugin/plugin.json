@@ -1,0 +1,22 @@
+{
+ "name": "musagetes",
+ "version": "0.5.8",
+ "description": "Put reports and questions on the owner's phone; the answers come back to this session",
+ "author": {
+  "name": "Sino Aesthetics LLC"
+ },
+ "mcpServers": {
+  "musagetes": {
+   "command": "/bin/sh",
+   "args": [
+    "-c",
+    "exec \"$HOME/.local/bin/musagetes\" channel"
+   ]
+  }
+ },
+ "channels": [
+  {
+   "server": "musagetes"
+  }
+ ]
+}

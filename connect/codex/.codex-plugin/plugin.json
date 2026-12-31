@@ -1,0 +1,5 @@
+{
+ "name": "musagetes-connect-codex",
+ "version": "0.3.0",
+ "description": "Wakes a session when your answer is in Musagetes, and lets one that was restarted ask again. Reminds you once when Musagetes is not connected here, or not in Claude Code on this computer"
+}

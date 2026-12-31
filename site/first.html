@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>How we work together · 我们以后怎么配合</title>
+<style>
+:root{color-scheme:light dark;--bg:#f7f6f2;--card:#fffefb;--line:#d9d6cc;--fg:#1d1f22;--accent:#8a3b12;--tint:#f1e4d8}
+@media(prefers-color-scheme:dark){:root{--bg:#17181a;--card:#1d1e21;--line:#3a3c41;--fg:#e6e4de;--accent:#e08a55;--tint:#33261d}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.55 system-ui,-apple-system,"PingFang SC","Noto Sans SC",sans-serif;overflow-wrap:anywhere}
+main{max-width:860px;margin:auto;padding:32px 16px 72px}
+h1{font-size:clamp(28px,6vw,38px);line-height:1.2;letter-spacing:-.02em;margin:0 0 16px;text-wrap:balance}
+.draft{margin:0 0 28px;padding:14px 18px;border-radius:10px;background:var(--tint);text-wrap:pretty}
+.draft span{white-space:nowrap}
+.draft i{display:inline-block;width:.72em;height:.72em;border-radius:50%;background:#e0352b;margin:0 .12em}
+.four{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:14px}
+section{background:var(--card);border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:10px;padding:16px 18px 8px}
+h2{font-size:20px;line-height:1.3;margin:0 0 6px}
+ul{margin:0;padding:0;list-style:none}
+li{padding:10px 0;border-top:1px solid var(--line)}
+li:first-child{border-top:0}
+[lang|=zh]{word-break:keep-all}
+</style>
+</head>
+<body>
+<main lang="en">
+<h1>How we work together</h1>
+<p class="draft">This is a draft. Tap the red dot <i></i> and say what should be different. I change it and send it back.</p>
+<div class="four">
+<section><h2>I ask you when</h2>
+<ul>
+<li>It costs money.</li>
+<li>Something is published, or sent in your name.</li>
+<li>Something is deleted for good.</li>
+<li>It is a matter of taste.</li>
+<li>I am stuck.</li>
+</ul></section>
+<section><h2>I decide myself</h2>
+<ul>
+<li>Whatever can be undone cheaply.</li>
+<li>I tell you what I chose.</li>
+</ul></section>
+<section><h2>You get from me</h2>
+<ul>
+<li>A plan, before I build something big.</li>
+<li>Finished work, with pictures.</li>
+<li>The conclusion first.</li>
+</ul></section>
+<section><h2>While you are away</h2>
+<ul>
+<li>I go on with other work.</li>
+<li>No answer is never a yes.</li>
+</ul></section>
+</div>
+</main>
+<main lang="zh-Hans">
+<h1>我们以后怎么配合</h1>
+<p class="draft">这是草稿。点<span>红点 <i></i>，</span>说哪里要改。我改好再发给你。</p>
+<div class="four">
+<section><h2>这些事我来问你</h2>
+<ul>
+<li>要花钱。</li>
+<li>要公开发布，或者以你的名义发出去。</li>
+<li>要删掉，而且找不回来。</li>
+<li>要看你喜欢什么。</li>
+<li>我卡住了。</li>
+</ul></section>
+<section><h2>这些我自己定</h2>
+<ul>
+<li>改回来不费事的。</li>
+<li>选了什么，我会告诉你。</li>
+</ul></section>
+<section><h2>你会收到</h2>
+<ul>
+<li>动手做大东西之前，先给计划。</li>
+<li>做完的东西，带图。</li>
+<li>结论放在最前面。</li>
+</ul></section>
+<section><h2>你不在的时候</h2>
+<ul>
+<li>我去做别的。</li>
+<li>没有回答，不算同意。</li>
+</ul></section>
+</div>
+</main>
+<script>
+// One of the two stays: Chinese for a browser that asks for Chinese first, as in the app.
+{ const zh = /^zh\b/i.test(navigator.languages?.[0] || navigator.language || ''); document.querySelector(zh ? 'main[lang=en]' : 'main[lang=zh-Hans]').remove(); if (zh) document.documentElement.lang = 'zh-Hans' }
+</script>
+</body>
+</html>

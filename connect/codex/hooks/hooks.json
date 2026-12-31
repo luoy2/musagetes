@@ -1,0 +1,7 @@
+{
+ "hooks": {
+  "SessionStart": [{ "matcher": "startup", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/start.sh\" codex", "timeout": 5 }] },
+                   { "matcher": "resume", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.sh\" again", "timeout": 5 }] }],
+  "PostToolUse": [{ "matcher": "^mcp__musagetes__(ask_person|send_report|wait_for_answer)$", "hooks": [{ "type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/wait.sh\"", "timeout": 5 }] }]
+ }
+}

@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+.DS_Store
+# Reports and prototypes sent to the phone. They can show private work from other projects.
+pages/
+.impeccable/config.local.json
+database/proof/node_modules/
+database/proof/output.txt
+# database/ was called backend/ until 2026-12-27; what is ignored in it stays behind
+/backend/
+# Passwords and settings of one computer that runs it with Docker
+/.env
+/.env.new
+/config.json
+/config.json.new
+/compose.override.yaml
+/compose.override.yaml.new
+/seal.key
+/vapid.pem

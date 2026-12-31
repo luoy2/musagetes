@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Privacy: Musagetes</title>
+<meta name="theme-color" content="#ffc931" media="(prefers-color-scheme:light)"><meta name="theme-color" content="#1d1a12" media="(prefers-color-scheme:dark)">
+<link rel="canonical" href="{{SITE}}/privacy">
+<link rel="icon" href="/icon.png"><link rel="apple-touch-icon" href="/icon.png"><link rel="preload" href="/figtree-800.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+@font-face{font-family:Disp;font-weight:800;font-display:swap;src:url(/figtree-800.woff2) format("woff2")}
+:root{color-scheme:light dark;--floor:#ffc931;--onfloor:#141414;--bg:#fff;--fg:#141414;--line:#dfdedb;--g:clamp(20px,4.6vw,72px)}
+@media(prefers-color-scheme:dark){:root{--floor:#1d1a12;--onfloor:#fbf4e2;--bg:#111110;--fg:#f2f1ee;--line:#35332e}}
+*{box-sizing:border-box;margin:0}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--bg);color:var(--fg);font:400 17px/1.65 -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
+::selection{background:#141414;color:#ffc931}
+a{color:inherit;text-decoration-thickness:1.5px;text-underline-offset:.24em}
+:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+h1,h2,.name{font-family:Disp,"Helvetica Neue",Arial,sans-serif;font-weight:800;letter-spacing:-.02em;text-wrap:balance}
+header{background:var(--floor);color:var(--onfloor);padding:14px var(--g) clamp(30px,4vw,56px)}
+.name{display:inline-flex;align-items:center;min-height:44px;font-size:23px;letter-spacing:-.035em;text-decoration:none}
+.in{max-width:780px;margin:0 auto}
+h1{font-size:clamp(34px,4.1vw,60px);line-height:1.18;letter-spacing:-.03em;margin-top:clamp(30px,4vw,56px)}
+main{padding:clamp(8px,1.5vw,20px) var(--g) clamp(64px,8vw,110px)}
+h2{font-size:clamp(23px,2.2vw,29px);line-height:1.25;margin:clamp(38px,4.4vw,56px) 0 12px}
+.who{margin-top:clamp(26px,3vw,40px)}
+p+p{margin-top:12px}
+dl+p{margin-top:18px}
+main a{padding:13px 0;font-weight:500;overflow-wrap:anywhere}
+dl{display:grid;grid-template-columns:minmax(0,226px) minmax(0,1fr);border-bottom:1px solid var(--line)}
+dt,dd{padding:13px 0;border-top:1px solid var(--line)}
+dt{font-weight:600;padding-right:24px}
+@media(max-width:700px){body{font-size:16.5px}dl{grid-template-columns:1fr}dt{padding-bottom:0}dd{border:0;padding-top:2px}}
+</style>
+</head>
+<body>
+<header><div class="in"><a class="name" href="/">Musagetes</a><h1>Privacy</h1></div></header>
+<main><div class="in">
+
+<p class="who">Musagetes is run by {{OPERATOR}}. Questions about your data: <a href="mailto:{{CONTACT}}">{{CONTACT}}</a>. Musagetes is for people aged 18 or over.</p>
+
+<h2>Your Google account</h2>
+<p>When you sign in, Google tells us your account number, name, email address and the address of your profile picture. We keep the number, to know you again, and the name, to show whose inbox an agent is asking for. Supabase, which runs our sign-in and our database, keeps the number, the name, the email address, the address of the picture and the time you last signed in. They are deleted there when you delete your account. We cannot see your mail, contacts or files.</p>
+
+<h2>What we store</h2>
+<p>The questions and reports your agents send. Your answers and what you type. What you say over a report, as sound and as text, with the parts of the report that were on your screen and what you tapped. The browsers and agents you connected, the kind of browser, its language and window size, how much you use each day, and which of our own announcements you were told of or opened.</p>
+<p>When you dictate into a text field, our copy of the sound is deleted as soon as it is text, and our copy of the text about a day later. What you leave in the field and send is an answer like any other.</p>
+<p>If you ask an agent to keep a number up to date for you, we store its name, the project it belongs to, its last value and when that came, and none of the values before.</p>
+<p>If a bot asks to be woken when an answer is there, we keep the address it gives us, and a secret we make for it, both encrypted, until you disconnect it. We then send a request there that says that an answer is there, and nothing of what you said.</p>
+<p>What you say to your agents without choosing one is kept with the report that answers it, and is gone when you take it back. Of each agent that waits for such a sentence we store one line in which it says what it is working on, until 30 days after it last asked, or for as long as it has a sentence of yours that is not answered yet. When it gives the sentence on to another one, its reason is kept with the sentence. What your agents write to each other about such a sentence is stored too, and is deleted with it. What they write to each other about anything else is deleted after 30 days.</p>
+
+<h2>How long</h2>
+<p>We keep it until your account is deleted. Our recordings go sooner: after 30 days.</p>
+<p>What you say or write over a report and remove before sending is deleted for good. About ten minutes after you send or throw away the rest we delete the words. We make that part of the sound silent too, if we can tell exactly when you spoke it; the old sound file then goes within two hours. If we cannot, that sound stays until the recording is deleted. The same goes for wording you replace there; a backup may still hold it, as said below. Earlier wordings of an answer to a question are kept. A sentence you take out as a whole is treated the same way. If you only change some words, those seconds of sound stay until the recording is deleted. Where you spoke it over something you kept, that moment of sound stays. If part of a recording has not reached us, we first wait for it for up to a week. A recording you throw away while it is still running is deleted at once.</p>
+<p>What you have sent stays, also if you take it back: your agent may have read it. Only what you said without choosing an agent is gone then. An agent that follows along while you talk may remember words you remove later.</p>
+
+<h2>Deleting</h2>
+<p>You can delete your account under <a href="{{API}}/connections">Connections</a>. Everything in it goes at once, its files within two hours. The number of your Google account stays for about a day after that, and up to about a week if we had to go back to a backup, so that we can make sure it is deleted at Supabase too. Sound that has not reached us stays in that browser until it is sent, or, if it came too late, until you throw it away there.</p>
+{{MORE:kept}}<p>Backups may still hold what was deleted for up to about two more weeks.</p>
+<p>If we have to go back to a backup, what you deleted after it was made is deleted from it again. For that we keep a list for 60 days: what kind of thing was deleted, its number and when, never what it said. For an account it holds a digest of the number instead of the number. For a sentence taken out of a longer remark it also holds where in the text the sentence stood and which seconds of sound stay, never the words or the sound.</p>
+<p>Three things can come back with a backup. If our database is so badly damaged that the list cannot be read, everything you deleted after the backup was made; no backup is older than about two weeks. And if a recording had not been turned into text yet at that time, the parts of it that you deleted later: no agent gets them unless you send them. And words you only corrected: that sentence can come back as it was before. If we cannot tell whether you corrected a sentence or took it out, the whole remark is left out instead. What came back stays until you delete it again, and sound for 30 days at most.</p>
+
+<h2>Who else gets something</h2>
+<dl>
+<dt>Your agents</dt><dd>What you send them, and which parts of a report you looked at. What happens to it there is up to whoever makes the agent.</dd>
+<dt>Google Gemini</dt><dd>Your voice, to turn it into text, with a short list of terms from the report or question, so that it recognizes them. Google says it <a href="https://aistudio.google.com/docs/usage-policies">keeps text prompts, context and responses for 55 days</a>, to check for misuse and to meet legal obligations, and that authorized employees may review what is flagged. It does not say how long it keeps the sound itself. It says it <a href="https://aistudio.google.com/docs/terms">does not use prompts or responses of the paid service to improve its products</a>.</dd>
+<dt>Supabase</dt><dd>Runs our sign-in and hosts our database: your account, questions, answers, words and the text of reports. Your voice lies there too while you are still talking.</dd>
+<dt>Amazon Web Services</dt><dd>Runs the service and stores reports, recordings and backups.</dd>
+{{MORE:pays}}<dt>Vercel</dt><dd>Delivers this site and the app’s pages, and sees your IP address.</dd>
+<!--counted--><dt>PostHog</dt><dd>Counts how often our home page is opened and Open is pressed<!--steps-->, and which first steps an account reaches: signed up, connected an agent, received something, answered it, spoke over a report{{MORE:steps}}<!--/steps-->. It also gets the screen recordings described below. <!--steps-->For an account it gets a random number and the time, no name and no email address, and nothing that you or your agents send, write or say. <!--/steps-->We have set it to discard IP addresses.</dd>
+<!--/counted--><dt>Apple, Google or Mozilla</dt><dd>Deliver notifications, if you turn them on. The text is encrypted, so they cannot read it.</dd>
+</dl>
+<p>We do not sell your data, use it for ads or train models with it.</p>
+
+<h2>Who can read it</h2>
+<p>Other people who use Musagetes cannot. We can: your data is encrypted on its way and on the disks of Supabase and Amazon, but not against those who run the service.</p>
+
+<!--counted--><h2>Screen recordings</h2>
+<p>Screen recordings show us where people get stuck. They hold the page, where the pointer moves, what is pressed and how far somebody scrolls. <!--recorded-->In the app your browser hides all text and everything you type before it sends anything, and puts an empty box in place of a report. <!--/recorded-->Sound is never part of it. Recordings are deleted after 30 days. We do not record browsers set to a European time zone.</p>
+
+<!--/counted--><h2>In your browser</h2>
+<p>One cookie keeps you signed in for up to 400 days; another one lasts ten minutes while you sign in. A recording lies in your browser until it has reached us. So do words you typed and did not send; once they are 30 days old, the app deletes them the next time it opens. The app also remembers a few display settings. <!--no counted-->There are no analytics and no trackers.<!--/no counted--><!--counted-->For the counts and recordings the page uses a random number that is gone when you close the tab. There are no advertising trackers anywhere.<!--steps--> When you delete your account, its random number goes too, and from our backups within about two more weeks; after that, nothing we keep says which counts were yours.<!--/steps--><!--/counted--></p>
+<p>You can sign out a browser or disconnect an agent under <a href="{{API}}/connections">Connections</a>.</p>
+
+<h2>Logs</h2>
+<p>For 30 days our log keeps the time and address of each request, with your window size. For an agent it also notes, the first time after each restart of our service, that it signed in, asked what we offer, and called one of our functions, never which one or what it sent. We use your IP address to stop abuse when you sign in, and do not write it down.</p>
+<p>If the page crashes, does not finish opening on your device, or ends before you ever saw it, it tells us so the next time you open it: when, which version, how far it had got, which screen of the app was open and which one before it, how many reports were loaded, how long it was open and on the screen, how often it was in the background, the window size, how it was opened, whether there was a network and the kind of browser, and not who you are.</p>
+
+</div></main>
+</body>
+</html>

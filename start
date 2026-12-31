@@ -1,0 +1,144 @@
+#!/bin/bash
+# Musagetes in containers on this computer. The first time it asks for an address and a speech key, makes the passwords and starts everything.
+# Run again, it updates: no password changes and nothing is deleted.
+#   ./start                               asks; Enter leaves a question out
+#   ./start https://inbox.example.org     with this address, also later
+set -eu +x
+cd "$(dirname "$0")"
+no() { echo "start: $*" >&2; exit 1; }
+dc() { docker compose "$@"; }
+random() { p=$(od -An -v -N24 -tx1 /dev/urandom | tr -d ' \n'); [ ${#p} = 48 ] || no "no random numbers here"; printf '%s' "$p"; }
+nl=$'\n'
+save() {     # FILE MODE TEXT  written beside it, compared, and only then in its place
+  { (umask 077; printf '%s' "$3" >"$1.new") && printf '%s' "$3" | cmp -s - "$1.new" && chmod "$2" "$1.new" && mv "$1.new" "$1"; } || no "$1 could not be written. The one that is there is as it was"
+}
+# .env, as $kept: read once, and changed only by put
+own="POSTGRES_PASSWORD MUSAGETES_PASSWORD SPEECH_KEY SPEECH_VENDOR SPEECH_ACCESS_KEY SPEECH_APP_ID SIGN_IN_SECRET COMPOSE_PROFILES MUSAGETES_SITE MUSAGETES_ASKED"
+value() { v=${kept##*"$nl$1="}; if [ "$v" = "$kept" ]; then v=; else v=${v%%"$nl"*}; fi; }
+has() { value "$1"; [ "$v" ]; }
+put() {      # NAME VALUE …  all at once. No value: the line goes
+  while [ $# -gt 0 ]; do
+    while [[ $kept = *"$nl$1="* ]]; do value "$1"; kept=${kept/"$nl$1=$v$nl"/$nl}; done
+    [ -z "$2" ] || kept=$kept$1=$2$nl; shift 2
+  done; save .env 600 "${kept#"$nl"}"
+}
+plain() {    # Docker reads .env as well: only what cannot be read in two ways goes on
+  n=0; r=${kept#"$nl"}; while [ "$r" ]; do
+    n=$((n + 1)); l=${r%%"$nl"*}; r=${r#*"$nl"}; k=${l%%=*}; case " $own " in
+      *" $k "*) may="[^[:space:]\"'#\$\`\\]*"; how="$k=value, without quotes, spaces or a note behind it"; case $k in COMPOSE_PROFILES) may="(https)?"; how=$k=https ;; SPEECH_VENDOR) may="(openai|grok|gemini|doubao)?"; how="$k=openai, grok, gemini or doubao" ;; esac ;;
+      *) may=".*"; how="NAME=value, a note that begins with #, or empty" ;; esac
+    re="^(#.*|[A-Za-z_][A-Za-z0-9_]*=$may)?\$"; [[ $l =~ $re && $l != *$'\r' ]] || no ".env, line $n has to be $how, and end as on Linux and not as in Windows. Nothing was changed"
+  done
+}
+address() {  # what somebody types, as an address in $at
+  at=${1%/}; case $at in *://*) ;; *.*) at=https://$at ;; esac
+  [ "$at" != http://localhost ] || at=$here; [[ $at = "$here" || $at =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?$ ]]
+}
+taken() { for p in ${HTTPS_PORTS:-80 443}; do if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then return 0; fi; done; return 1; }
+
+here=http://localhost:58470; [ $# -le 1 ] || no "one address, or none"
+at=; [ $# = 0 ] || address "$1" || no "the address has to be https://…, without a path, or $here"
+command -v docker >/dev/null || no "Docker is missing: https://docs.docker.com/get-docker/"
+docker compose version >/dev/null 2>&1 || no "the Compose plugin of Docker is missing: https://docs.docker.com/compose/install/"
+docker info >/dev/null 2>&1 || no "Docker does not answer. Start it, or see whether you may use it"
+
+kept=; if [ -e .env ]; then kept=$(cat .env && echo x) || no ".env cannot be read. Nothing was changed"; fi
+kept=${kept%x}; kept=$nl${kept%"$nl"}; [ "$kept" = "$nl" ] || kept=$kept$nl; plain
+clash=; for n in $own; do value $n; [ -z "${!n+x}" ] || [ "${!n}" = "$v" ] || clash="$clash $n"; done
+[ -z "$clash" ] || no "set in this shell, and not the same in .env:$clash. Docker would take the one of the shell. Nothing was changed. First:  unset$clash"
+unset $own          # the same as in .env, which may change below
+first=; { has POSTGRES_PASSWORD && has MUSAGETES_PASSWORD; } || first=1
+if [ "$first" ]; then      # the database keeps the passwords it was made with
+  name=$(POSTGRES_PASSWORD=- MUSAGETES_PASSWORD=- docker compose config | sed -n 's/^name: //p'); [ "$name" ] || no "docker compose does not say what this folder is called there"
+  there=$(docker volume ls -q --filter "label=com.docker.compose.project=$name" --filter label=com.docker.compose.volume=database)
+  [ -z "$there" ] || no "there is a database already, and .env does not hold both of its passwords. Put the old .env back. Nothing was changed"
+elif [ -z "${MUSAGETES_PULLED:-}" ] && git rev-parse -q --verify '@{u}' >/dev/null 2>&1; then
+  export MUSAGETES_PULLED=1 GIT_TERMINAL_PROMPT=0
+  { git pull -q --ff-only || echo "Git brought nothing new, for the reason above. Going on with the version that is here."; exec ./start "$@"; }          # the new version of this file goes on
+fi
+
+# What was asked for stays in .env until all of it is done: broken off anywhere, the next run goes on.
+[ "$at" ] || ! has MUSAGETES_ASKED || address "$v" || no ".env: MUSAGETES_ASKED is no address. Take the line out. Nothing was changed"
+key=; vendor=
+if [ ! -f config.json ]; then
+  [ "$at" ] || [ ! -t 0 ] || while read -rp "Address, such as inbox.example.org (Enter: only this computer): " a && [ "$a" ]; do
+    if address "$a"; then break; fi; at=; echo "It has to be https://…, without a path."
+  done
+  at=${at:-$here}
+  if ! has SPEECH_KEY && ! has SPEECH_ACCESS_KEY && [ -t 0 ]; then
+    while read -rsp "Speech key of OpenAI, Grok, Gemini or Doubao, not shown (Enter: none): " key && echo && [ "$key" ]; do
+      if [[ $key =~ ^[A-Za-z0-9._=/+:-]+$ ]]; then break; fi; key=; echo "That is not a key."
+    done
+  fi
+  value SPEECH_KEY; k=$key$v; [ "$key" ] || { value SPEECH_VENDOR; vendor=$v; }          # a new key says itself whose it is
+  if [ "$k" ] && [ -z "$vendor" ]; then
+    case $k in sk-*) vendor=openai ;; xai-*) vendor=grok ;; AIza* | AQ.*) vendor=gemini ;; esac
+    while [ -z "$vendor" ] && [ -t 0 ] && read -rp "Whose key is it: openai, grok, gemini or doubao? " v; do case $v in openai | grok | gemini | doubao) vendor=$v ;; esac; done
+    [ "$vendor" ] || no "whose speech key is it? Write SPEECH_VENDOR=openai, grok, gemini or doubao into .env. Nothing was changed"
+    echo "Speech goes to $vendor. What it keeps: docs/self-hosting.md#speech"
+  fi
+fi
+
+# Passwords and keys: only in .env, for nobody else to read, and never printed.
+set --; for n in POSTGRES_PASSWORD MUSAGETES_PASSWORD; do has $n || set -- "$@" $n "$(random)"; done
+[ -z "$key" ] || set -- "$@" SPEECH_KEY "$key"; [ -z "$vendor" ] || set -- "$@" SPEECH_VENDOR "$vendor"
+if [ "$first" ]; then z=$(readlink /etc/localtime 2>/dev/null | sed -n 's|.*/zoneinfo/||p'); has TZ || [ -z "$z" ] || set -- "$@" TZ "$z"; fi
+[ -z "$at" ] || set -- "$@" MUSAGETES_ASKED "$at"
+[ $# = 0 ] || put "$@"; chmod 600 .env
+
+# The new version first: until it is there, nothing that runs is touched.
+runs=$(dc ps -q --status running musagetes) && caddy=$(dc --profile https ps -q --status running https) || no "docker compose does not say what runs. Nothing that runs was changed"
+if ! dc build --pull; then
+  [ -z "$runs" ] || no "the new version could not be made. What ran goes on"
+  docker image inspect musagetes >/dev/null 2>&1 || no "the image could not be made, for the reason above. Run this again"
+  echo "The new version could not be made. Starting what is there."
+fi
+
+# The settings hold no key. They are read in the container by another user, so everybody may read them.
+if [ ! -f config.json ]; then
+  if [ "$vendor" ]; then
+    s=; [ "$vendor" != doubao ] || s=', "stream": "volc.seedasr.sauc.duration"'
+    s="  \"backup\": { \"to\": \"/backup\" },"$'\n'"  \"speech\": { \"vendor\": \"$vendor\", \"key_command\": \"printenv SPEECH_KEY\"$s }"$'\n}'
+  else s=$(tail -n +2 deploy/config.docker.json); fi
+  save config.json 644 "{"$'\n'"  \"address\": \"$at\","$'\n  "sign_in": { "with": "code" },\n'"$s$nl"
+elif [ "$at" ] && ! grep -qF "\"address\": \"$at\"" config.json; then
+  [ "$(grep -c '"address": *"[^"]*"' config.json)" = 1 ] || no "write the address into config.json yourself"
+  s=$(sed "s|\"address\": *\"[^\"]*\"|\"address\": \"$at\"|" config.json); save config.json 644 "$s$nl"
+fi
+chmod 644 config.json
+[ -f compose.override.yaml ] || save compose.override.yaml 644 $'services:\n  musagetes:\n    volumes: ["./config.json:/app/config.docker.json:ro"]\n'
+dc config | grep -q '/app/config.docker.json' || no 'compose.override.yaml does not hand config.json over: put  volumes: ["./config.json:/app/config.docker.json:ro"]  under services: musagetes:'
+
+# HTTPS with a certificate of its own, unless another server on this computer does that already.
+busy=
+if [ "$at" ]; then
+  site=; case $at in http://* | https://*:* | *.ts.net) ;; *) if [ "$caddy" ] || ! taken; then site=${at#https://}; else busy=1; fi ;; esac
+  put COMPOSE_PROFILES "${site:+https}" MUSAGETES_SITE "$site"
+fi
+value COMPOSE_PROFILES; https=; [ "$v" != https ] || https=https
+[ "$https" ] || [ -z "$caddy" ] || dc --profile https stop https || no "HTTPS for the address of before still runs and could not be stopped. Run this again, or:  docker compose --profile https stop https"
+
+dc pull -q postgres $https || echo "Going on with the postgres${https:+ and https} that is here."
+dc up -d || no "it did not start. If it says that a port is in use, end the program that has it and run this again. More:  docker compose logs --tail 30 setup musagetes"
+dc exec -T musagetes cat /app/config.docker.json 2>/dev/null | cmp -s - config.json || dc up -d --no-deps --force-recreate musagetes          # one that ran on holds the file of before
+echo "Waiting for the service …"          # one that complains, about a backup for example, runs all the same
+answers='import urllib.request as u, urllib.error as e
+try: u.urlopen("http://127.0.0.1:58470/health", timeout=3)
+except e.HTTPError: pass'
+up=; for i in $(seq "${PATIENCE:-60}"); do if dc exec -T musagetes /app/.venv/bin/python -c "$answers" >/dev/null 2>&1; then up=1; break; fi; sleep 2; done
+[ "$up" ] || no "the service does not answer. What it says:  docker compose logs --tail 30 musagetes"
+
+! has MUSAGETES_ASKED || put MUSAGETES_ASKED ""
+at=$(sed -n 's/.*"address": *"\([^"]*\)".*/\1/p' config.json | head -1)
+echo; echo "Musagetes runs: $at"
+link=; [ "$(dc exec -T postgres psql -U postgres -d musagetes -Atqc "select exists (select from musagetes.credential where kind = 'browser')" 2>/dev/null)" != f ] || link=$(dc exec -T musagetes musagetes invite "$(id -un)") || link=
+if [ "$link" ]; then echo "Open this to sign in. It is good once, for a day:"; echo "$link"          # until somebody has signed in, each time
+else echo "A link to sign in:  docker compose exec musagetes musagetes invite NAME"; fi
+case $at in
+  https://*)
+    if [ "$https" ]; then echo "The name has to lead to this computer, with ports 80 and 443 open. The certificate then comes by itself."
+    else [ -z "$busy" ] || echo "Another server has port 80 or 443 on this computer, so the HTTPS is left to it."; echo "HTTPS has to lead to http://127.0.0.1:58470: docs/self-hosting.md#https-in-front"; fi ;;
+  *) echo "Only this computer reaches it. For a phone it needs HTTPS:  ./start inbox.example.org" ;;
+esac
+has SPEECH_KEY || has SPEECH_ACCESS_KEY || echo "Without a speech key in .env, or a speech program of your own, talking is off. Questions, taps and typed answers work: docs/self-hosting.md#speech"
+echo "Connect your agents: docs/self-hosting.md#your-agents"

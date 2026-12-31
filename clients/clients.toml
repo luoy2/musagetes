@@ -1,0 +1,27 @@
+# The programs of agents that come to /mcp, and what is different from one to the next. server/clients.py reads it when the service starts.
+#   known_by  how its User-Agent begins
+#   tasks     whether a question may come back to it as a task. That happens only in a request that says it knows tasks
+#   waits     the program on its computer that waits for the answer, where the agent itself has to begin it: its command then stands in the reply to every call that leaves something open
+#   rings     how the address begins at which a request wakes it, where nothing else does. It gives us that address itself, with `wake_me`: only a client with this line has that tool
+#   hold      for how many seconds `wait_for_answer` keeps a call open that shows progress. Without this line, and for a call that shows none, as long as for `any`
+# What stands beside a value was seen with that version. A program that is not here is served as `any`.
+
+[any]
+tasks = true
+rings = "https://api2.cursor.sh/automations/webhook/"          # a routine of a Grok bot. It comes among those we do not know by name
+hold = 45                      # a client without tasks and without patience, such as Codex, gives up after 60 s
+
+[claude]
+known_by = "claude-code/"
+tasks = true                   # begins a new turn by itself when the answer is there
+hold = 86400                   # puts the call into the background by itself
+
+[codex]
+known_by = "codex-mcp-client/" # 0.180.0
+tasks = true                   # does not say that it knows them: the hook in connect/codex waits beside the session
+
+[copilot]
+known_by = "copilot-cli/"      # 1.0.129
+tasks = false                  # says that it knows them only with --experimental, and even then gives one up after ten minutes and tells its model that it failed. Our answers take hours
+waits = "~/.local/share/musagetes/wait.sh"          # clients/copilot/wait.sh, which site/connect.sh puts there; the card names it only where that went well. What ran in the background wakes the session when it ends. "Don't ask again" holds for the command as it is written here, whatever stands after it
+                               # no hold of its own: while a call is held, the session does nothing else. It ends a call after 180 s without progress, and after 30 minutes in any case

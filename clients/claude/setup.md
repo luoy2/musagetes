@@ -1,0 +1,6 @@
+   In Claude Code the person does it, because the command refuses to run in your shell. When it ran last, the script printed a line for this session, which begins with `cd`. Give it to them word for word, in a block of its own: they quit Claude Code and paste it into the same terminal. It signs in, opens this conversation again, and you go on by yourself. Whoever starts Claude Code by an alias, a launcher or with options, such as a permission mode, writes that in place of the last `claude`.
+
+   There is a second way, also when no such line was printed. They restart Claude Code the way they started it, in the same folder and with the same `CLAUDE_CONFIG_DIR` if one is set (`claude --resume` lets them choose this conversation again). There they type `/mcp`, choose musagetes, see that its address is `{{API}}/mcp`, and sign in: the tools are there at once. Then they write to you to go on.
+   In a terminal window of their own it works too, but without the same `CLAUDE_CONFIG_DIR` it would sign in for another folder. So if one is set in your shell, write it in front of both commands when you pass them on. First `claude mcp get musagetes`: if it does not show that address, they stop. Then this, and a restart of Claude Code:
+
+       claude mcp login musagetes

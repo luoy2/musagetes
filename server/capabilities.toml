@@ -1,0 +1,306 @@
+# What the product can do. A new ability is entered here first, as `planned`, in a commit of its own; the code follows.
+# capabilities.py checks it, the service refuses requests that are not entered here, and the chains are what is tested end to end.
+
+[chains]
+"审核员进来，看例子，连上 Agent" = ["review", "everywhere", "find", "open", "verdict", "ask", "answer", "listen", "read"]
+"提问到决定" = ["ask", "notify", "find", "answer", "dictate", "undo", "listen", "read", "tongue"]
+"审阅到答复" = ["send", "notify", "find", "open", "talk", "frame", "live", "pause", "mark", "wipe", "place", "verdict", "again", "undo", "listen", "read", "snapshot"]
+"回头再看，再答一次" = ["find", "open", "share", "answer", "verdict", "listen", "read"]
+"从首页到 Open" = ["visits"]
+"第一次用到哪一步，录屏里看不到字" = ["steps", "filmed"]
+"指标从脚本到页面，拿掉，再放回来" = ["signup", "number", "undo", "find"]
+"bot 把自己的入口交来，有回信时叫得醒它" = ["signup", "ring"]
+"agent 之间写的，点开就看得到；一台电脑可以关掉" = ["signup", "say", "board", "find", "send", "open"]
+"对 agent 说一句，回来的是一份报告" = ["signup", "say", "dictate", "undo", "find", "send", "open"]
+"告诉所有人一件事" = ["announce", "notify", "find", "open"]
+"服务搬走以后，命令带去新地方" = ["moved", "ask", "find", "answer", "listen", "read"]
+"对着应用自己说哪里不好，寄给指定的 agent" = ["find", "send", "feedback", "listen", "read"]
+"会话往来" = ["mesh-find", "mesh-send", "listen", "read"]
+"注册，连上 Agent，收到第一封回信" = ["selfhost", "container", "speech-command", "signup", "login", "account", "key", "arrival", "homescreen", "everywhere", "first", "export", "reconnect", "forget", "notify", "find", "send", "talk", "verdict", "ask", "answer", "unfetched", "listen", "read"]
+"装上 skill，交报告，批准，照着做" = ["everywhere", "guide", "skills", "send", "notify", "find", "open", "verdict", "listen", "read"]
+
+# ---------- what is put before the person ----------
+[ask]
+name = "请人做决定"
+state = "live"
+entries = ["command ask", "POST /agent/put", "tool ask_person", "POST /mcp"]
+
+[send]
+name = "交一份报告"
+state = "live"
+entries = ["command send", "POST /agent/put", "tool send_report", "tool upload_page", "POST /mcp", "POST /upload/*"]
+
+[number]
+name = "实时指标：每个数只留最后一个值，脚本自己推"
+state = "live"
+entries = ["tool keep_number", "POST /number/*", "POST /api/number/*/drop", "POST /api/number/*/undo", "button number", "button unnumber"]
+
+[ring]
+name = "有回信就叫醒 bot：它自己把入口交来，客户什么都不用设"
+state = "live"
+entries = ["tool wake_me", "POST /ring/*", "timer minute"]
+
+[say]
+name = "说一句：不挑 agent，负责的那个回一份报告"
+state = "live"
+entries = ["tool pass_on", "POST /api/say", "POST /api/say/*/drop", "button task", "button untask", "button tell", "button word", "button unsay"]
+
+[board]
+name = "说的一句同时给所有在听的会话：它们在留言板上商量，一个接下来出报告；也能点对点说话，每台电脑可以关掉"
+state = "live"
+entries = ["tool take", "tool board", "GET /api/said/*/board", "POST /connections", "button lines"]
+
+[find]
+name = "列出、搜索、筛选"
+state = "live"
+entries = ["GET /", "GET /api/home", "GET /api/archive", "button next", "button resume", "button exit", "button back", "button fold", "button tale", "button tag", "button clear", "button all", "button more-past", "on .find input input", "on .find input keydown", "on library mousedown"]
+
+[open]
+name = "打开一份，看原文"
+state = "live"
+entries = ["GET /t/*", "GET /report/*", "GET /api/file/*", "GET /api/questions/*", "button q", "button doc", "button view", "button letter", "button product", "button place", "button more", "button step", "on app touchstart", "on app touchend", "frame view", "report view", "report blocks", "report swipe"]
+
+[share]
+name = "分享出去"
+state = "live"
+entries = ["GET /api/file/*", "button share"]
+
+# ---------- what the person answers ----------
+[answer]
+name = "答题：选一个、用自己的话，或要更多背景"
+state = "live"
+entries = ["POST /api/save/*/*", "POST /api/correct/*", "button pick", "button skip", "button other", "button custom", "button context", "button overwrite", "button keep", "on app input", "on app keydown"]
+
+[talk]
+name = "对着报告说话"
+state = "live"
+entries = ["POST /api/start", "POST /api/chunk/*/audio/*", "POST /api/log/*", "POST /api/heard/*", "POST /api/finish/*", "button talk", "button stop"]
+
+[pause]
+name = "停一会儿再接着录，点发送才离开"
+state = "live"
+entries = ["button talk", "button stop", "button check"]
+
+[frame]
+name = "红框：说到哪块圈哪块，点开看说了什么"
+state = "live"
+entries = ["frame marks", "frame mouse", "frame aim", "frame away", "frame voice", "report look", "report where", "report hold", "report free", "report tap", "report drop", "on over pointerup", "on over wheel"]
+
+[mark]
+name = "改、删、补说过的话"
+state = "live"
+entries = ["GET /api/draft/*", "POST /api/edit/*", "button check", "button said", "button edit", "button commit", "button delete", "button add", "frame clip", "report clip"]
+
+[place]
+name = "把说过的一句话换到另一段"
+state = "live"
+entries = ["POST /api/edit/*", "POST /api/correct/*", "button place", "report tap"]
+
+[verdict]
+name = "给结论并发出：有意见、没有意见、批准"
+state = "live"
+entries = ["POST /api/send/*", "POST /api/verdict/*", "POST /api/correct/*", "button send", "button approve", "button type", "button typed"]
+
+[again]
+name = "发出以后，对着报告的某一段再说一句"
+state = "live"
+entries = ["POST /api/correct/*", "button add", "report tap"]
+
+[undo]
+name = "几秒内撤回"
+state = "live"
+entries = ["POST /api/undo/*", "on takeBack click", "on takeBack pointerdown", "on takeBack keydown"]
+
+[dictate]
+name = "在输入框里口述"
+state = "live"
+entries = ["POST /api/talk/start", "POST /api/talk/*/*", "POST /api/talk/*/end", "POST /api/talk/*/cancel", "GET /api/talk/*", "button dictate", "button stopDictate", "button cancelDictate"]
+
+# ---------- what the agent gets ----------
+[listen]
+name = "来信时被叫醒，人的和会话的都算"
+state = "live"
+entries = ["command listen", "command channel", "POST /agent/wait", "tool wait_for_answer", "POST /mcp", "GET /waiting/*/*"]
+
+[live]
+name = "人边说，它边听"
+state = "live"
+entries = ["POST /agent/wait"]
+
+[read]
+name = "取信：人的答复，会话的信"
+state = "live"
+entries = ["command read", "POST /agent/read", "POST /agent/got", "tool wait_for_answer", "tool list_sent", "POST /mcp"]
+
+[unfetched]
+name = "答了十分钟还没被取走：同一条连接再来时告诉它题号"
+state = "live"
+
+[snapshot]
+name = "截图：说到的那一块当时的样子"
+state = "live"
+entries = ["GET /agent/file/*/*"]
+
+# ---------- between sessions ----------
+[mesh-find]
+name = "起名，看谁在"
+state = "live"
+entries = ["command name", "command sessions", "POST /agent/name", "POST /agent/sessions"]
+
+[mesh-send]
+name = "写信、回信，看走到哪一步"
+state = "live"
+entries = ["command tell", "command reply", "command sent", "POST /agent/tell", "POST /agent/sent"]
+
+# ---------- reaching the person ----------
+[notify]
+name = "通知"
+state = "live"
+entries = ["POST /api/device", "timer minute", "button notify"]
+
+[reconnect]
+name = "Agent 的连接断了，重新登录时接回来，断开期间的答复也到"
+state = "live"
+entries = ["POST /connect"]
+
+[homescreen]
+name = "照着图把它放上 iPhone 的主屏幕"
+state = "live"
+entries = ["button guide"]
+
+[login]
+name = "登录，并连上自己的 Agent"
+state = "live"
+entries = ["GET /sign-in", "POST /enter", "GET /leave", "GET /signed-in", "command invite", "GET /connect", "POST /connect", "GET /connections", "POST /connections", "GET /.well-known/oauth-protected-resource", "GET /.well-known/oauth-protected-resource/mcp", "GET /.well-known/oauth-authorization-server", "POST /register", "POST /token", "POST /revoke", "GET /mcp", "button take", "site skill", "site mcp"]
+
+[account]
+name = "用 Google 登录时向自己的 Supabase Auth 换一个用户号，共用底座的表靠它认人；没写设置就不去问"
+state = "live"
+entries = ["GET /signed-in", "timer minute"]
+
+[key]
+name = "给一个 Agent 发一把钥匙，不用浏览器也连得上"
+state = "live"
+entries = ["command key", "POST /mcp"]
+
+[selfhost]
+name = "照着网页在自己的网络里搭一份"
+state = "live"
+entries = ["site command"]
+
+[container]
+name = "用一条命令 ./start 在自己的电脑上架起来，再跑一次就是更新，什么都不丢"
+state = "live"
+
+[speech-command]
+name = "接上自己的语音程序：按写明的协议说话，不改我们的代码；一条命令查它合不合"
+state = "live"
+entries = ["command speech-check"]
+
+[everywhere]
+name = "装一次，这台电脑上的 Agent 都连上"
+state = "live"
+
+[first]
+name = "刚连上的 Agent 马上送来第一份问卷和第一份报告"
+state = "live"
+entries = ["tool guide", "tool ask_person", "tool send_report", "GET /api/home", "button take"]
+
+[skills]
+name = "连同三个 skill 一起装：试用产品、盘点能力和测试、省 CI；报告有现成的样式"
+state = "live"
+
+[guide]
+name = "Agent 每次用都拿到最新的使用说明，自己电脑上装的旧了会知道"
+state = "live"
+entries = ["tool guide", "command guide", "POST /mcp"]
+
+[signup]
+name = "第一次来就有自己的账号"
+state = "live"
+entries = ["GET /leave", "GET /signed-in"]
+
+[export]
+name = "把自己的全部内容下载成一个包"
+state = "live"
+entries = ["GET /export"]
+
+[review]
+name = "插件市场的审核员用给他们的用户名和密码进一个演示账号，只进得去这一个"
+state = "live"
+entries = ["GET /sign-in", "POST /review", "command review"]
+
+[forget]
+name = "删除自己的账号，连同里面的一切"
+state = "live"
+entries = ["button account", "POST /connections"]
+
+[wipe]
+name = "发送前删掉或改掉的话真的删掉，整句删掉的那几秒声音也没有了"
+state = "live"
+entries = ["timer minute", "timer work", "button drop"]
+
+[announce]
+name = "维护服务的人告诉所有人一件事：涨价、新条款、停止服务"
+state = "live"
+entries = ["command announce"]
+
+[visits]
+name = "数一数首页被打开几次、Open 被点几次，并录下首页怎么用；没写设置就什么都没有"
+state = "live"
+
+[steps]
+name = "PostHog 知道一个账号第一次走到哪一步，只有随机编号、步骤名和时间；单独一个开关，默认关"
+state = "live"
+
+[arrival]
+name = "看得出一个 agent 接到哪一步：登录、问好、问有什么、第一次用；只有随手取的号，不写是谁、用了哪个"
+state = "live"
+
+[filmed]
+name = "录下应用怎么用：字和输入在浏览器里先遮住，报告和图片是空框；老账号先看过通知，欧洲时区不录"
+state = "live"
+entries = ["GET /api/film"]
+
+[feedback]
+name = "对着应用自己说哪里不好：翻到哪页、点到哪块、当时什么样，寄给设置里指定的 agent；没写设置就没有按钮"
+state = "live"
+entries = ["POST /api/start", "POST /api/pictures/*", "GET /api/pictures/*", "GET /clip.js", "GET /own.js", "button feedback", "on stop click"]
+
+[tongue]
+name = "应用、登录页和通知跟着用户的语言，中文或英文"
+state = "live"
+entries = ["GET /words.js"]
+
+[moved]
+name = "服务从这台电脑搬走以后：命令说清去了哪里、改用什么，上线只把代码合进 main"
+state = "live"
+
+# ---------- what keeps it running: no ability, but nobody may take it for something forgotten ----------
+[engineering.start]
+name = "装起来、启动、旧页面换新"
+entries = ["command setup", "command serve", "GET /health", "GET /sw.js", "GET /backend.js", "GET /scenes.js", "GET /manifest.webmanifest", "GET /icon.png", "GET /alive", "GET /api/key", "command front", "command site"]
+
+[engineering.died]
+name = "页面崩了，下次打开时自己报"
+entries = ["POST /died"]
+
+[engineering.behind]
+name = "停下后在后台处理，断了接着走"
+entries = ["timer work", "timer quiet"]
+
+[engineering.rescue]
+name = "没转成文字：重试或丢掉"
+entries = ["POST /api/retry/*", "POST /api/drop/*", "POST /api/throw/*", "POST /api/discard/*", "button retry", "button retryDraft", "button drop", "button discard"]
+
+[engineering.together]
+name = "一分钟内的事合成一次寄出"
+entries = ["timer leave"]
+
+[engineering.night]
+name = "夜里清理和备份"
+entries = ["timer tidy", "timer backup"]
+
+[engineering.window]
+name = "窗口宽窄变了、少用动画、长按标题看断网时的样子"
+entries = ["on wide change", "on motionPreference change", "on app pointerdown", "on app pointerup", "on app contextmenu"]
