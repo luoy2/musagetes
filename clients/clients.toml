@@ -1,10 +1,12 @@
 # The programs of agents that come to /mcp, and what is different from one to the next. server/clients.py reads it when the service starts.
 #   known_by  how its User-Agent begins
+#   home      in its place, for one whose User-Agent says nothing: the host that it signed in from. It is looked at only for the list of tools
 #   tasks     whether a question may come back to it as a task. That happens only in a request that says it knows tasks
 #   waits     the program on its computer that waits for the answer, where the agent itself has to begin it: its command then stands in the reply to every call that leaves something open
 #   beside    a hook on its computer waits beside the session for the answer. Where nothing has asked for it, the reply says that nobody will wake this session, and what the person can do
-#   rings     how the address begins at which a request wakes it, where nothing else does. It gives us that address itself, with `wake_me`: only a client with this line has that tool
+#   rings     how the address begins at which a request wakes it, where nothing else does. It gives us that address itself, with `wake_me`: only a client with this line has that tool, and not in a request that says it knows tasks
 #   hold      for how many seconds `wait_for_answer` keeps a call open that shows progress. Without this line, and for a call that shows none, as long as for `any`
+#   stays     for how many seconds it lets a question lie whether the person has said anything. It is answered at once when they do. Without this line it is answered at once in any case, and the client asks again after 20 s
 # What stands beside a value was seen with that version. A program that is not here is served as `any`.
 
 [any]
@@ -16,6 +18,11 @@ hold = 45                      # a client without tasks and without patience, su
 known_by = "claude-code/"
 tasks = true                   # begins a new turn by itself when the answer is there
 hold = 86400                   # puts the call into the background by itself
+stays = 20                     # 2.1.358 gives one question up after 60 s and asks again, and it goes by the pause that each answer names
+
+[claude-web]
+home = "claude.ai"             # a connector in Claude on the web, on the phone and in its app
+tasks = true                   # goes on by itself in the chat when the answer is there. When it has just been connected, it asks for the list of tools without saying that it knows tasks (seen 2027-01-01)
 
 [codex]
 known_by = "codex-mcp-client/" # 0.180.0

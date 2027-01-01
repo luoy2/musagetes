@@ -830,6 +830,7 @@ class Back(Quiet):
     def do_GET(self): self.server.came.append(dict(urllib.parse.parse_qsl(self.path.partition("?")[2]))); self.say(200, "<p>fertig</p>")
 class Program:
     """An agent's program that was given the link and nothing else. Refused, it reads who may let it in, says who it is, and names the page that its person has to see."""
+    knows = {mcp.TASKS: {}}
     def __init__(self, link, name="Claude Code"):
         self.u = urllib.parse.urlsplit(link); self.n = 0; self.keys = {}; r, b = self.http("POST", self.u.path, "{}"); assert r.status == 401, b; meta = re.search(r'resource_metadata="([^"]+)"', r.getheader("WWW-Authenticate"))[1]
         self.says = [json.loads(self.http("GET", urllib.parse.urlsplit(x).path)[1]) for x in (meta, meta.removesuffix("/mcp"))]; assert self.says[0] == self.says[1] and self.says[0]["resource"] == link; w = json.loads(self.http("GET", "/.well-known/oauth-authorization-server")[1]); self.verifier = secrets.token_urlsafe(48)
@@ -841,7 +842,7 @@ class Program:
     def trade(self, **q): r, b = self.http("POST", "/token", urllib.parse.urlencode({"client_id": self.id, **q})); self.keys = {**self.keys, **json.loads(b)}; return r.status
     def say(self, method, status=200, **p):
         """As the newer clients speak: every request stands alone, and what takes long is a task."""
-        self.n += 1; r, b = self.http("POST", self.u.path, json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": {**p, "_meta": {mcp.META + "protocolVersion": mcp.NEW, mcp.META + "clientCapabilities": {"extensions": {mcp.TASKS: {}}}}}}), Authorization="Bearer " + self.keys["access_token"], MCP_Protocol_Version=mcp.NEW, Mcp_Method=method, **({"Mcp_Name": p["name"]} if "name" in p else {}))
+        self.n += 1; r, b = self.http("POST", self.u.path, json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": {**p, "_meta": {mcp.META + "protocolVersion": mcp.NEW, mcp.META + "clientCapabilities": {"extensions": self.knows}}}}), Authorization="Bearer " + self.keys["access_token"], MCP_Protocol_Version=mcp.NEW, Mcp_Method=method, **({"Mcp_Name": p["name"]} if "name" in p else {}))
         assert r.status == status, (method, r.status, b[:300]); return json.loads(b).get("result")
     def tool(self, tool, /, **a): return self.say("tools/call", name=tool, arguments=a)
     def words(self, tool, /, **a): return self.tool(tool, **a)["content"][0]["text"]
@@ -896,7 +897,7 @@ class Everybody(Talks):
         p = self.page; p.goto(self.site.at + "/")
         for what, says in (("skill", self.site.at + "/skill.md"), ("mcp", self.api_at + "/mcp")): b = p.locator(f"[data-copy={what}]").last; b.tap() if PHONE else b.click(); self.assertIn(says, self.copied()[0])
         self.assertIn(self.api_at + "/mcp", p.request.get(self.site.at + "/skill.md").text()); self.assertEqual(p.evaluate("(async () => { for (const i of document.images) { i.loading = 'eager'; await i.decode() } return [document.images.length, document.fonts.check('800 20px Disp')] })()"), [7, True]); self.press("Open"); self.register("anna"); self.see("连上你的第一个 agent"); self.tap("take:mcp"); link = self.copied()[0]
-        g = self.connect(link); self.assertEqual({t["name"] for t in g.say("tools/list")["tools"]}, {t["name"] for t in mcp.TOOLS}); self.until(lambda: re.search(r"agent (\w{6}): signed in\n(?s:.*)agent \1: tools/list 200\n", (self.home / "log").read_text())); self.see("给我发第一份问卷和报告"); self.tap("notify"); p.wait_for_timeout(800)
+        g = self.connect(link); self.assertEqual({t["name"] for t in g.say("tools/list")["tools"]}, {t["name"] for t in mcp.TOOLS} - {"wake_me"}); self.until(lambda: [n for log in [(self.home / "log").read_text()] for n in re.findall(r"agent (\w{6}): signed in\n", log) if f"agent {n}: tools/list 200\n" in log]); self.see("给我发第一份问卷和报告"); self.tap("notify"); p.wait_for_timeout(800)
         up = json.loads(g.words("upload_page")); r, b = g.http("POST", urllib.parse.urlsplit(up["url"]).path, REPORT.encode()); self.assertEqual(r.status, 200, b); t = g.tool("send_report", title="计划", page=up["page"], approve="今晚上线"); self.assertEqual(t["status"], "working"); self.see("计划", "#library"); self.until(lambda: any("fcm.googleapis.com" in a for a in self.far.asked))
         self.show("计划"); self.talk(); self.over("费用"); self.speak(1); self.over("人手"); self.speak(5); self.stop(); self.tap("send"); m = self.letter(g, t["taskId"]); a, b = m["items"]; self.assertEqual((m["from"], m["kind"], m["title"], a["block"]["path"], b["block"]["path"]), ("机主", "review", "计划", "#money", "#people")); self.only(1, a["quote"]); self.only(5, b["quote"])          # said over it, and not approved
         t = g.tool("ask_person", title="上线", questions=[{"id": "day", "text": "哪天上线？", "options": [{"label": "今天"}, {"label": "明天"}]}])["taskId"]; self.see("哪天上线？"); self.tap("q") if p.locator("[data-act='pick:1']:visible").count() == 0 else None; self.tap("pick:1"); m = self.letter(g, t); self.assertEqual([(a["id"], a["choice"]) for a in m["answers"]], [("day", "明天")])
@@ -1066,7 +1067,7 @@ class Home(Everybody):
         self.tap("number"); self.tap("unnumber"); gone(); self.sql("update musagetes.number set gone_at = gone_at - interval '2 min'"); self.assertFalse(over.exists()); self.assertEqual(brings("8"), "410"); self.assertTrue(over.exists()); why = over.read_text(); over.write_text("kept"); self.assertIn("not wanted", why); self.assertEqual(run().stdout, "kept"); p.wait_for_timeout(5500); gone(); self.see("哪天上线？", ".queue")
     def test_a_bot_gives_the_address_that_wakes_it(self):
         """As far as the secret in its file. Nothing is answered while it could be rung for, and then the connection ends: no test calls the computers behind that address."""
-        p = self.page; p.goto(self.url); self.register("anna"); g = self.connect(self.api_at + "/mcp", name="Bot"); at = re.search(r"begins with (https://\S+)", g.words("wake_me", url="x"))[1]; text = g.words("wake_me", url=at + "chain-0000-0001"); f = self.home / "musagetes.secret"
+        p = self.page; p.goto(self.url); self.register("anna"); g = self.connect(self.api_at + "/mcp", name="Bot"); g.knows = {}; at = re.search(r"begins with (https://\S+)", g.words("wake_me", url="x"))[1]; text = g.words("wake_me", url=at + "chain-0000-0001"); f = self.home / "musagetes.secret"
         run = lambda: subprocess.run(["sh", "-c", re.search(r"^ +(\(umask .*\))$", text, re.M)[1]], cwd=self.home, capture_output=True, text=True, timeout=30); r = run(); self.assertEqual((r.returncode, r.stdout, r.stderr), (0, "", "")); self.assertRegex(f.read_text(), r"^[\w-]{43}$"); self.assertEqual(f.stat().st_mode & 0o77, 0); self.assertNotEqual(run().returncode, 0)
         self.assertTrue(g.tool("wake_me", url="https://example.org/" + "x" * 12)["isError"]); self.sql("update musagetes.credential set revoked_at = clock_timestamp() where kind = 'computer'")
     def test_a_sentence_from_the_field_to_its_report(self):
@@ -1365,7 +1366,7 @@ class Watched(Noticed):
         self.announced(); self.sql("update musagetes.announcement set until = clock_timestamp()"); p = self.page; p.goto(self.url); self.register(who); self.see("连上你的第一个 agent"); g = self.connect(self.api_at + "/mcp"); g.tool("send_report", title="成品报告", html="<title>成品报告</title><h1>成品</h1>", final=True); r = self.sql("select id from musagetes.todo where final order by added_at desc limit 1")[0][0]
         p.set_viewport_size({"width": 390, "height": 844}); p.goto(self.url + "t/" + r); self.report(); p.wait_for_selector("[data-act=share]:visible"); p.wait_for_timeout(1000); self.hog.got.clear(); self.move(); mine = {e["properties"]["distinct_id"] for e in self.until(lambda: self.move() or p.wait_for_timeout(50) or [e for e in self.sent() if e["event"] == "$snapshot"])}; self.assertEqual(len(mine), 1); return lambda: sum(e["event"] == "$snapshot" and e["properties"]["distinct_id"] in mine for e in self.sent())
     def test_a_recording_ends_when_share_finds_somebody_else_signed_in(self):
-        n = self.filmed_on_a_report("clara"); p = self.page; self.somebody_else()
+        n = self.filmed_on_a_report("clara"); p = self.page; p.evaluate("addEventListener('storage', e => e.stopImmediatePropagation(), true); 0"); self.somebody_else()          # the other tab tells this one at times, and then the page has left by itself before anybody taps
         with p.expect_response("**/api/file/*") as r: self.tap("share")
         self.assertEqual(r.value.status, 412); p.wait_for_timeout(300); was = n(); self.move(); p.wait_for_timeout(6000); self.assertEqual(n(), was); self.wrong.clear()
     def test_nothing_leaves_until_it_is_known_whose_page_came_back(self):

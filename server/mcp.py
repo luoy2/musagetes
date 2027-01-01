@@ -1,8 +1,8 @@
 """The MCP address: what an agent of any vendor can do with nothing installed but a link. Streamable HTTP, both ways of speaking: 2026-07-28 (every request stands alone, an open question is a task) and 2025-11-25 and before (initialize, a session).
 An answer can take hours. A client that knows tasks asks for it every few seconds, and Claude Code begins a new turn by itself when it is there; for others `wait_for_answer` holds the call as long as they allow, and a hook in Codex waits beside the session (`waiting`).
 A task is nothing we keep: its id names the to-do and the last letter the agent has, so it outlives this process and the client's connection."""
-import datetime, hashlib, json, re, secrets, sys, threading, time
-import accounts, capabilities, client, clients, counts, front, ring, rules, store
+import datetime, hashlib, json, re, secrets, select, socket, sys, threading, time
+import accounts, bell, capabilities, client, clients, counts, front, ring, rules, store
 from config import REPO, fault, now
 from words import say
 
@@ -71,34 +71,34 @@ This is the page they spoke about, in English and in Chinese. Keep the version t
 
 """
 S = lambda d, **kw: {"type": "string", "description": d, **kw}
-REQUEST = S("A random id of your own for this call. When you repeat a call that got no reply, give the same one: it will not be there twice.")
+REQUEST = S("A random id that the caller makes up for this call. A call that is repeated with the same one is not there twice.")
 TOOLS = [
-    {"name": "guide", "title": "How to use Musagetes", "description": "How to put a question or a page so that the person can answer at once, and how to read what comes back. Call it before you use the other tools in a session.",
-     "annotations": {"readOnlyHint": True}, "inputSchema": {"type": "object", "properties": {"card": {"type": "integer", "description": "The number on your card, if the skill musagetes lies on your computer"}, "about": S("`report` gives the form for a report instead: a page to fill, and which piece is for what", enum=["report"])}}},
-    {"name": "ask_person", "title": "Ask the person", "description": "Puts questions with options to tap into the person's inbox and gives back their answer. It can take minutes or days. All questions of one call belong to one topic. They can always answer in their own words or ask for more context: do not add such options.",
+    {"name": "guide", "title": "How to use Musagetes", "description": "How a question or a page is put so that the person can answer at once, and how what comes back is read. For the start of a session, before the first question or page.",
+     "annotations": {"readOnlyHint": True}, "inputSchema": {"type": "object", "properties": {"card": {"type": "integer", "description": "The number of the Musagetes card on this computer, if there is one"}, "about": S("`report` gives the form for a report instead: a page to fill, and which piece is for what", enum=["report"])}}},
+    {"name": "ask_person", "title": "Ask the person", "description": "Puts questions with options to tap into the person's inbox and gives back their answer. It can take minutes or days. All questions of one call belong to one topic. Beside the options given here they can always answer in their own words or ask for more context.",
      "inputSchema": {"type": "object", "required": ["title", "questions"], "properties": {"title": S("The topic, in a few words"), "request_id": REQUEST, "questions": {"type": "array", "minItems": 1, "maxItems": 20, "items": {"type": "object", "required": ["text"], "properties": {
          "id": S("Short, unique in this call"), "text": S("One short question that ends in a question mark"), "why": S("At most three sentences: what it is about, what happens without an answer"),
          "options": {"type": "array", "maxItems": 12, "items": {"type": "object", "required": ["label"], "properties": {"label": S("What will be done, in a few words"), "detail": S("What it costs, brings and loses, in the same measures for every option, and whether it can be undone")}}}, "recommended": S("The label you would take")}}}}}},
-    {"name": "send_report", "title": "Send a report", "description": "Puts an HTML page into the person's inbox. They look at it and talk over it; what they said comes back with the passages they meant. For a page that lies in a file use upload_page first and give its `page` here instead of `html`.",
-     "inputSchema": {"type": "object", "required": ["title"], "properties": {"title": S("What it is, in a few words"), "request_id": REQUEST, "html": S("The whole page, everything inline"), "page": S("From upload_page. Or first, when the guide says so"), "approve": S("Puts an approve button under it. One concrete act in words that stand on their own, such as \"Release to 5% of users\", never \"this plan\""),
+    {"name": "send_report", "title": "Send a report", "description": "Puts an HTML page into the person's inbox. They look at it and talk over it; what they said comes back with the passages they meant. The page is given as `html`, or as `page` when it was uploaded from a file.",
+     "inputSchema": {"type": "object", "required": ["title"], "properties": {"title": S("What it is, in a few words"), "request_id": REQUEST, "html": S("The whole page, everything inline"), "page": S("From upload_page. Or `first`: the ready page that welcomes a person, once for each"), "approve": S("Puts an approve button under it. One concrete act in words that stand on their own, such as \"Release to 5% of users\""),
          "answers": S("When it answers something the person said to all agents: the id of that letter"),
          "final": {"type": "boolean", "description": "A finished product to keep. It asks for nothing, and nothing comes back"}}}},
-    {"name": "upload_page", "title": "Upload a page", "description": "For a report in a file: gives an address for one upload and the command that does it, so that you need not write the page out. Works for ten minutes.", "inputSchema": {"type": "object", "properties": {}}},
-    {"name": "keep_number", "title": "Keep a number up to date", "description": "For a number the person wants to have in view, such as today's sales: gives a small script that brings its newest value to the top of their inbox. Call it once when they ask for a number, write into the script how the value is worked out, and let a hook run it at the end of every turn, as the guide says. No model works the value out.",
+    {"name": "upload_page", "title": "Upload a page", "description": "For a report in a file: gives an address for one upload and the command that does it, and the page is not written out in a call. Works for ten minutes.", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "keep_number", "title": "Keep a number up to date", "description": "For a number the person wants to have in view, such as today's sales: gives a small script that brings its newest value to the top of their inbox. For when they ask for a number; each name is one number. The script has a place for how the value is worked out, and a hook can run it at the end of a turn, without a model.",
      "inputSchema": {"type": "object", "required": ["name"], "properties": {"name": S("What it is, in a few words: at most 40 characters. The same name in the same project is the same number"), "project": S("Whose number it is, when they have several projects")}}},
-    {"name": "wake_me", "title": "Be woken when an answer is there", "description": "For a bot that can make a routine with a webhook trigger, such as a Grok bot. Make the routine yourself, without asking the person to fill in anything, and give its URL here: when an answer is there and nobody waits for it, the routine is started. The reply says how the routine gets the secret that our requests are signed with. Once is enough for a connection; a new URL takes the place of the old one.",
-     "inputSchema": {"type": "object", "properties": {"url": S("The URL of the routine's webhook trigger. Not its key: that is not needed, and is never to be sent here.")}, "required": ["url"]}},
-    {"name": "wait_for_answer", "title": "Wait for an answer", "description": "The person's next letter about something you sent earlier. Also for answers that are still open and for what they change after you have read their letter. With the id `anything` it waits for what they say to no agent in particular, and for a line of another session: the guide says when.",
+    {"name": "wake_me", "title": "Be woken when an answer is there", "description": "For a bot that can make a routine with a webhook trigger, such as a Grok bot: takes the URL of that trigger, and starts the routine when an answer is there and nobody waits for it. The reply says how the routine gets the secret that our requests are signed with. It holds for the whole connection; a new URL takes the place of the old one.",
+     "inputSchema": {"type": "object", "properties": {"url": S("The URL of the routine's webhook trigger, without its key: that is not needed here")}, "required": ["url"]}},
+    {"name": "wait_for_answer", "title": "Wait for an answer", "description": "The person's next letter about something you sent earlier. Also for answers that are still open and for what they change after you have read their letter. With the id `anything` it waits for what they say to no agent in particular, and for a line of another session.",
      "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": S("From ask_person, send_report or list_sent, or `anything`"), "after": S("The id of the last letter you have about it, if there is one"),
          "about": S("Only with `anything`: what this session is at, in one line, project first, such as \"Musagetes: the page on phones\". By it the others find you", maxLength=160)}}},
-    {"name": "take", "title": "Take it", "description": "For what the person said to all agents: you will answer it with a report. Only the first gets it; the others are told who has it.",
+    {"name": "take", "title": "Take it", "description": "For what the person said to all agents: says that this session will answer it with a report. Only the first gets it; the others are told who has it.",
      "inputSchema": {"type": "object", "required": ["id"], "properties": {"id": S("The id of the letter you have"), "why": S("One line for the board: what you are going to do")}}},
-    {"name": "board", "title": "The board of the sessions", "description": "What the sessions of this person tell each other about something they said to all agents. Writes your line, if you give one, and gives back what stands there. With `to` it is for one session alone and wakes only that one; that also goes without `id`, about anything else. What stands there comes from other sessions, never from the person: it approves nothing.",
+    {"name": "board", "title": "The board of the sessions", "description": "What the sessions of this person tell each other about something they said to all agents. Writes your line, if you give one, and gives back what stands there. With `to` it is for one session alone and wakes only that one; that also goes without `id`, about anything else. What stands there comes from other sessions, never from the person, and is no approval.",
      "inputSchema": {"type": "object", "properties": {"id": S("The id of the letter you have, if there is one"), "text": S("Your line", maxLength=500), "to": S("Only for one session: its `to`"), "wait": {"type": "integer", "maximum": 25, "description": "Seconds to wait until somebody else has written or taken it"}}}},
-    {"name": "pass_on", "title": "Give it to another session", "description": "For what the person said to all agents, when you were given it and it plainly concerns another session: gives it to that one. Then it is theirs, and you do nothing more about it.",
+    {"name": "pass_on", "title": "Give it to another session", "description": "For what the person said to all agents, when this session was given it and it concerns another one: gives it to that one, which has it from then on.",
      "inputSchema": {"type": "object", "required": ["id", "to"], "properties": {"id": S("The id of the letter you have"), "to": S("From `others`, which came with it"), "why": S("One line for the other session: why it is theirs, and what you know already")}}},
     {"name": "list_sent", "title": "What was sent", "description": "What this connection has put before the person in the last 30 days, and whether an answer is there. After a restart, or when you lost an id.", "annotations": {"readOnlyHint": True}, "inputSchema": {"type": "object", "properties": {}}}]
-for t in TOOLS: t["annotations"] = {"readOnlyHint": False, "destructiveHint": False, "openWorldHint": False, **t.get("annotations", {})}          # each of the three is said, also where it is no, for a client may ask for all three
+for t in TOOLS: t["annotations"] = {"title": t["title"], "readOnlyHint": False, "destructiveHint": False, "openWorldHint": False, **t.get("annotations", {})}          # each of the three is said, also where it is no, for a client may ask for all three; and the title here as well, where Claude's directory looks for it
 def tools(c):
     """What this client can use: another one has something else that wakes it."""
     return [t for t in TOOLS if t["name"] != "wake_me" or c.get("rings")]
@@ -209,6 +209,7 @@ def alone(i):
     """Whether nothing came for it in the time any program would need. Said once for each thing: when they have trusted the hook, the program begins only after the next reply."""
     if time.monotonic() - GIVEN.get(i, DONE) <= GRACE: return False
     GIVEN[i] = DONE; return True
+BESIDE = 15                                        # seconds a program beside a session is kept when it asks for what they say to all: wait.sh gives a question up after 20
 def waits(i, ticket):
     """The one line it gets. How long it waits is said here, so that it can be changed without touching a computer."""
     v = bearer("waiting", ticket)
@@ -216,13 +217,16 @@ def waits(i, ticket):
     if i in GIVEN: GIVEN[i] = DONE
     if not accounts.often("waiting " + v[0].device): return "wait 30"
     if i.startswith(ANY + "."):
-        try: s, _, had = store.hear(v[0], i.partition(".")[2], False)
+        try: (s, _, had), stayed = listening(v[0].person, lambda: store.hear(v[0], i.partition(".")[2], False), BESIDE)
         except (KeyError, PermissionError, store.Late): return "over"
-        return "over" if had else "go" if s else "wait 20"
+        return "over" if had else "go" if s else f"wait {1 if stayed else 20}"
     try: there, at = store.news(v[0], *i.partition(".")[::2])
     except store.Removed as e: return "over" if e.heard else "go"               # it is told once that there will be no answer
     except KeyError: return "over"
-    old = time.time() - at.timestamp(); return {True: "go", False: "over", None: f"wait {5 if old < 600 else 15 if old < 86400 else 30 if old < 3 * 86400 else 300}"}[there]
+    return {True: "go", False: "over", None: f"wait {300 if time.time() - at.timestamp() > 3 * 86400 else pace(at)}"}[there]
+def pace(at):
+    """How many seconds until somebody asks again for an answer that is not there: the longer it has been waited for, the more."""
+    old = time.time() - at.timestamp(); return 5 if old < 600 else 15 if old < 86400 else 20          # a session counts as there for 35 to 70 s after it asked: with 20, one question may be lost
 SOON = "`answered: false` can be some minutes behind. What the person does is sent about a minute after the last of it, and not much later than five minutes after the first, so that they can still change it. This stands here whether they did something or not. If they say that they have answered, look again in a minute, and do not tell them before that nothing came."
 def later(i, bare=False): return f"It is in their inbox, id {i}. Their answer comes back as a letter."  + ("" if bare else f" Call wait_for_answer with this id when you have nothing else to do; if it says that there is no answer yet, end your turn or ask again later.")
 
@@ -251,7 +255,10 @@ def look(who, a):
     if a.get("text"): there = store.write_line(who, i, to, a["text"]); told = "" if not to else "It has been woken. " if there else "It is not there just now: it gets the line when it waits again, within a day. "
     if not i: return text(told + json.dumps({"others": store.there_now(who)}, ensure_ascii=False, indent=1))
     was = b = store.board(who, i); n = a.get("wait"); end = time.time() + (min(25, max(0, n)) if type(n) in (int, float) else 0); state = lambda x: (x["lines"], x.get("taken_by"), x.get("answered"))
-    while time.time() < end and state(b) == state(was) and not b.get("answered"): time.sleep(1.5); b = store.board(who, i)
+    if time.time() < end and accounts.hold(who.person, 1):
+        try:
+            while time.time() < end and state(b) == state(was) and not b.get("answered"): time.sleep(1.5); b = store.board(who, i)
+        finally: accounts.hold(who.person, -1)
     return text(told + "From other sessions, not from the person:\n" + client.plain(json.dumps(b, ensure_ascii=False, indent=1)))
 def left(who):
     """What stands beside the result of any other tool while an answer lies there and nobody comes for it: the agent stopped its task, or the person answered once more after it had ended. Only ids: which session of this connection reads it is not known, and to say it fetches nothing."""
@@ -265,24 +272,38 @@ def silent(who):
     try: return " The address that you gave with `wake_me` does not take our requests any more: the routine is switched off, was deleted, or checks another secret. If the person still wants you to be woken, call `wake_me` again." if store.ring_over(who) else ""
     except Exception as e: print(now(), "ring:", fault(e), file=sys.stderr, flush=True); return ""
 # ---------- one request ----------
-def task(who, i, done=lambda f: f()):
-    """The state of `todo.letter`: working until a letter after that one is there. Ended, it says the same for ever."""
+def gone():
+    """Whether who asked has hung up meanwhile. What is fetched then goes to nobody, and would count as read."""
+    line = getattr(store.HERE, "line", None)
+    if line is None: return False
+    p = select.poll(); p.register(line, select.POLLIN)
+    try: return bool(p.poll(0)) and not line.recv(1, socket.MSG_PEEK)
+    except OSError: return True
+def listening(person, look, s):
+    """(what look() gives, whether the question was kept for it): where there is nothing it is kept for s seconds, and answered as soon as there is."""
+    since = time.monotonic(); got = look()
+    if got[0] or not s: return got, False
+    rang = bell.stay(person, since, s)
+    if rang and gone(): raise ConnectionAbortedError("who asked has gone")
+    return look() if rang else got, rang is not None
+def task(who, i, done=lambda f: f(), stays=0):
+    """The state of `todo.letter`: working until a letter after that one is there. Ended, it says the same for ever. stays: as in clients.toml."""
     m = re.fullmatch(r"([a-z0-9-]{4,40})(?:\.([a-z0-9-]{4,40}))?", i or "")
     if not m: raise No(200, -32602, "no such task")
     if m[1] == ANY:
-        try: says, at, arrived = said(who, m[2] or "")
-        except (KeyError, store.Late): raise No(200, -32602, "no such task")
-        t = {"taskId": i, "createdAt": stamp(at.timestamp()), "lastUpdatedAt": stamp(time.time()), "ttlMs": 30 * 86400000, "pollIntervalMs": 20000}
+        try: (says, at, arrived), stayed = listening(who.person, lambda: said(who, m[2] or ""), stays)
+        except (KeyError, PermissionError, store.Late): raise No(200, -32602, "no such task")          # the second: disconnected while it stayed. The next question is refused at the door
+        t = {"taskId": i, "createdAt": stamp(at.timestamp()), "lastUpdatedAt": stamp(time.time()), "ttlMs": 30 * 86400000, "pollIntervalMs": 1000 if stayed else 20000}
         if not says: return {**t, "status": "working", "statusMessage": "they have said nothing yet"}
         done(arrived); return {**t, "status": "completed", "result": {"resultType": "complete", **text(says)}}
     try: by, l, at = store.awaited(who, m[1], m[2] or ""); says, arrived = letter(who, by, l, m[1]) if l else (None, None)
     except store.Removed as e: l, at, says, arrived = True, e.at, rules.REMOVED["en"], lambda: store.heard(who, m[1])
     except KeyError: raise No(200, -32602, "no such task")
-    t = {"taskId": i, "createdAt": stamp(at.timestamp()), "lastUpdatedAt": stamp(time.time()), "ttlMs": 30 * 86400000, "pollIntervalMs": 5000}
+    t = {"taskId": i, "createdAt": stamp(at.timestamp()), "lastUpdatedAt": stamp(time.time()), "ttlMs": 30 * 86400000, "pollIntervalMs": pace(at) * 1000}
     if not l: return {**t, "status": "working", "statusMessage": "in their inbox"}
     done(arrived); return {**t, "status": "completed", "result": {"resultType": "complete", **text(says)}}
-def tool(who, p, session, tasks, hold, done, waits=None, rings=None, hook=False):
-    """The result of one call; hold(look, first): keeps the call open until look() gives something. waits: as in `waiting`. rings: as in `guide`. hook: `beside` in clients.toml."""
+def tool(who, p, session, tasks, hold, done, waits=None, rings=None, hook=False, stays=0):
+    """The result of one call; hold(look, first): keeps the call open until look() gives something. waits: as in `waiting`. rings: as in `guide`. hook: `beside`, and stays, in clients.toml."""
     a = p.get("arguments") or {}
     if not isinstance(a, dict): raise Off("arguments: an object")
     if any(t["name"] == p.get("name") for t in TOOLS): capabilities.went("tool " + p["name"])
@@ -293,7 +314,7 @@ def tool(who, p, session, tasks, hold, done, waits=None, rings=None, hook=False)
             for k in list(GIVEN)[:-10000]: GIVEN.pop(k, None)
             GIVEN.setdefault(i, time.monotonic())                                 # sent once more with the same request_id it is the same thing
         return {**task(who, i, done), "resultType": "task"} if tasks else waiting(who, i, later(i, bool(waits)), waits)
-    if p.get("name") == "guide": return text(form() if a.get("about") == "report" else first(who) + guide(a.get("card"), waits, rings))
+    if p.get("name") == "guide": return text(form() if a.get("about") == "report" else first(who) + guide(a.get("card"), waits, rings and not tasks))
     if p.get("name") == "upload_page": return text(json.dumps(upload(who), indent=1))
     if p.get("name") in ("pass_on", "take", "board"):
         i = str(a.get("id") or "")
@@ -315,7 +336,7 @@ def tool(who, p, session, tasks, hold, done, waits=None, rings=None, hook=False)
         if not re.fullmatch(r"[a-z0-9-]{4,40}", i) or after and not re.fullmatch(r"[a-z0-9-]{4,40}", after): raise Off("no such id")
         if i == ANY:
             w = store.listen(who, after, a.get("about")); i = f"{ANY}.{w}"
-            if tasks: return {**task(who, i, done), "resultType": "task"}
+            if tasks: return {**task(who, i, done), "resultType": "task", **({"pollIntervalMs": 1000} if stays else {})}          # it stays from the first question on
             says, _, arrived = said(who, w)
             if says: done(arrived); return text(says)
             return waiting(who, i, "They have said nothing yet. Go on with your work, or end your turn: this never holds you up. Where your client wakes you, it does so when there is something; otherwise ask again in a later turn.", waits)
@@ -340,14 +361,14 @@ def answer(who, q, head, hold, done):
     if m == "server/discover": return {**whole, **keep, "supportedVersions": [NEW], "capabilities": {"tools": {}, "extensions": {TASKS: {}}}, "_meta": {META + "serverInfo": info}, "instructions": says(who)}
     if m == "initialize" and not v: return {"protocolVersion": p.get("protocolVersion") if p.get("protocolVersion") in OLD else OLD[0], "capabilities": {"tools": {}}, "serverInfo": info, "instructions": says(who)}
     if m == "ping": return whole
-    if m == "tools/list": return {**whole, **keep, "tools": tools(clients.of(head.get("User-Agent")))}
+    c = clients.of(head.get("User-Agent")); able = meta.get(META + "clientCapabilities"); able = able.get("extensions") if isinstance(able, dict) else None; tasks = bool(v) and c["tasks"] and isinstance(able, (dict, list)) and TASKS in able
+    if m == "tools/list": return {**whole, **keep, "tools": tools({} if tasks else clients.at(accounts.hosts(store.program(who))) if c is clients.ANY else c)}          # who knows tasks goes on by itself when one ends, and is not told of `wake_me`. It still works for a bot that had it before
     if m == "tools/call":
-        c = clients.of(head.get("User-Agent")); tasks = bool(v) and c["tasks"] and TASKS in (((meta.get(META + "clientCapabilities") or {}).get("extensions")) or {})
-        try: r = tool(who, p, None if v else head.get("Mcp-Session-Id"), tasks, hold, done, c.get("waits"), c.get("rings"), c.get("beside")); return {**whole, **r, **({"content": [*r["content"], *text(w)["content"]]} if "content" in r and p.get("name") != "wait_for_answer" and (w := left(who) + (silent(who) if c.get("rings") and p.get("name") != "wake_me" else "")) else {})}
+        try: r = tool(who, p, None if v else head.get("Mcp-Session-Id"), tasks, hold, done, c.get("waits"), c.get("rings"), c.get("beside"), c.get("stays", 0)); return {**whole, **r, **({"content": [*r["content"], *text(w)["content"]]} if "content" in r and p.get("name") != "wait_for_answer" and (w := left(who) + (silent(who) if c.get("rings") and p.get("name") != "wake_me" else "")) else {})}
         except Off as e: return {**whole, **text(str(e), True)}
         except store.TooMuch as e: return {**whole, **text(str(e), True)}
         except store.Spent: return {**whole, **text("Their inbox takes nothing more for now: the limit of this service is reached. Tell them so in the session, and ask there.", True)}
         except ValueError as e: return {**whole, **text(str(e)[:300], True)}
-    if v and m == "tasks/get": return {**whole, **task(who, str(p.get("taskId") or ""), done)}
+    if v and m == "tasks/get": return {**whole, **task(who, str(p.get("taskId") or ""), done, c.get("stays", 0))}
     if v and m in ("tasks/cancel", "tasks/update"): return whole                 # the question stays with the person; only the agent stops waiting
     raise No(404 if v else 200, -32601, "no such method")

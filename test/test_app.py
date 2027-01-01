@@ -351,6 +351,24 @@ class App(unittest.TestCase):
           const here = () => { const f = all('iframe')[0]; if (f) f.mine ??= Math.random(); return f && f.mine }; out.open = [here()]
           for (const x of ['a', 'b']) { D.docs.push({ id: x, title: x, added: ago(0) }); document.dispatchEvent(new Event('visibilitychange')); await wait(35000); out.open.push(here()) }""", "1440,900")
         self.assertTrue(r["open"][0]); self.assertEqual(r["open"], [r["open"][0]] * 3)
+    def test_what_came_while_they_were_in_another_tab_stands_in_the_list_when_they_are_back(self):
+        """An agent in the next tab says that it has put something there, and they come to look. The list beside an open page does not wait for its next turn."""
+        r = self.app("D.docs = [{ id: 'd', title: '原来的', added: ago(1), stage: null }]", """await press('.queue .row', '原来的'); const away = h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, there = () => [document.querySelector('#library, .library')?.innerText.includes('刚放进来的'), v.page, v.doc.id]
+          away(true); D.docs.push({ id: 'n', title: '刚放进来的', added: ago(0), stage: null }); await wait(8000); out.away = there(); away(false); await wait(400); out.back = there()""", "1440,900")
+        self.assertEqual((r["away"], r["back"]), ([False, "doc", "d"], [True, "doc", "d"]))
+    def test_an_old_look_at_the_list_that_comes_late_takes_nothing_away(self):
+        """It began before they went to the other tab, over a slow line, and comes after the one that began when they were back."""
+        r = self.app("D.docs = [{ id: 'd', title: '原来的', added: ago(1), stage: null }]", """await press('.queue .row', '原来的'); const away = h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, there = () => document.querySelector('#library').innerText.includes('刚放进来的')
+          const load = backend.load; let n = 0; backend.load = async () => { const d = await load(); if (!n++) await wait(3000); return d }; while (!n) await wait(50)
+          away(true); D.docs.push({ id: 'n', title: '刚放进来的', added: ago(0), stage: null }); await wait(500); away(false); await wait(500); out.back = there(); await wait(2600); out.late = there()""", "1440,900")
+        self.assertEqual((r["back"], r["late"]), (True, True))
+    def test_what_was_written_down_while_they_were_in_another_tab_is_there_when_they_are_back(self):
+        """They leave while their words are still being written down. All of them stand there when they are back, and can be sent, over the report as on the page that lists them."""
+        for kind, row, want in (("kind: 'feedback',", "反馈", ["第一句", "第二句"]), ("", "一份", [])):
+            with self.subTest(row):
+                r = self.app("D.docs = [{ id: 'd', " + kind + " title: '一份', added: ago(0), stage: 'working', count: 0 }]; D.draft = { stage: 'working', items: [{ id: 's.1-3', quote: '第一句', path: 'p', place: '那段', end: 3 }] }", "await press('.queue .row', '" + row + "')" + """; await wait(1500); const away = h => { Object.defineProperty(document, 'hidden', { value: h, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, read = () => calls.filter(c => c === 'draft').length
+                  away(true); await wait(300); const was = read(); D.docs[0].stage = 'ready'; D.docs[0].count = 2; D.draft = { stage: 'ready', items: [...D.draft.items, { id: 's.4-6', quote: '第二句', path: 'p', place: '那段', end: 6 }] }; away(false); await wait(3000); out.after = [read() > was, v.doc.stage, words('.answer .text'), all('.tidy').length]""", "1440,900")
+                self.assertEqual(r.get("after"), [True, "ready", want, 0], r.get("error"))
     def test_a_report_in_sight_is_never_taken_away_and_put_back(self):
         """Chrome 159 lets a frame that was away for one layout jump to its top later, when something in the report moves. A real tap makes that layout; so nothing may touch the frame that stays, and one out of sight stays laid out."""
         for size in ("393,780", "951,669", "1440,900"):

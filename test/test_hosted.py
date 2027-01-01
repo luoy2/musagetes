@@ -14,7 +14,7 @@ try: import ring
 except ImportError: ring = None
 A = "https://inbox.example"; HERE = "http://localhost:4711/callback"; V = mcp.NEW; TASKS = {mcp.META + "clientCapabilities": {"extensions": {mcp.TASKS: {}}}}
 LOG = web.H.log_message                                                                       # test_flow puts a silent one in its place
-def setUpModule(): T.setUpModule(); (T.TMP / "config.json").write_text(json.dumps({"address": A, "sign_in": {"with": "code"}}))
+def setUpModule(): T.setUpModule(); mcp.BESIDE = 0; (T.TMP / "config.json").write_text(json.dumps({"address": A, "sign_in": {"with": "code"}}))
 def tearDownModule(): T.tearDownModule()
 def ask(method, path, body=None, **h):
     """What an agent asks for is through only when the service has let go of the connection: a letter counts as read once its words have gone out, a moment after they are here. If that never comes, this fails."""
@@ -44,6 +44,7 @@ def nested(s):
     return False
 class Agent:
     """An agent's program, from the first refusal to its keys, as the rules for MCP say."""
+    knows = TASKS
     def __init__(self, person, name="Claude Code", redirect=HERE, renews=None, scope=None):
         self.person, self.n = person, 0; r, _ = ask("POST", "/mcp", "{}"); assert r.status == 401; meta = re.search(r'resource_metadata="([^"]+)"', r.getheader("WWW-Authenticate"))[1]; assert meta.startswith(A)
         d = json.loads(ask("GET", meta[len(A):])[1]); s = json.loads(ask("GET", "/.well-known/oauth-authorization-server")[1]); assert d["authorization_servers"] == [s["issuer"]] and "S256" in s["code_challenge_methods_supported"]; self.resource = d["resource"]
@@ -59,7 +60,7 @@ class Agent:
     def refresh(self, old=None): return self.token(grant_type="refresh_token", refresh_token=old or self.keys["refresh_token"])
     def say(self, method, params=None, new=True, status=200, **h):
         self.n += 1; p = dict(params or {})
-        if new: p["_meta"] = {mcp.META + "protocolVersion": V, **TASKS, **p.get("_meta", {})}; h = {"MCP_Protocol_Version": V, "Mcp_Method": method, **({"Mcp_Name": p["name"]} if "name" in p else {}), **h}
+        if new: p["_meta"] = {mcp.META + "protocolVersion": V, **self.knows, **p.get("_meta", {})}; h = {"MCP_Protocol_Version": V, "Mcp_Method": method, **({"Mcp_Name": p["name"]} if "name" in p else {}), **h}
         r, b = ask("POST", "/mcp", json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": p}), Authorization="Bearer " + self.keys["access_token"], **h); assert r.status == status, (method, r.status, b[:300]); self.head = r
         if r.getheader("Content-Type", "").startswith("text/event-stream"): self.events = [json.loads(l[6:]) for l in b.decode().splitlines() if l.startswith("data: ")]; return self.events[-1]
         return json.loads(b) if b else None
@@ -205,9 +206,9 @@ class Hosted(unittest.TestCase):
             day = pool.submit(wait, claude, progressToken=1); short = [pool.submit(wait, who, progressToken=1) for who in others] + [pool.submit(wait, claude)]; [self.assertIn("No answer yet", x.result(20)) for x in short]
             self.assertFalse(day.done()); self.a.api(f"save/{i}/a", {"choice": "明天"}); due(); self.assertIn("明天", day.result(20))
     def test_the_table_of_programs_is_what_counts(self):
-        """Every line of clients.toml is one that is read, and what stands there is what a program gets."""
-        self.assertEqual(clients.ANY, {"tasks": True, "hold": 45, "rings": "https://api2.cursor.sh/automations/webhook/"}); [self.assertEqual((set(c) - {"hold", "waits", "beside"}, type(c["known_by"]), type(c["tasks"]), type(c.get("hold", 1)), type(c.get("waits", ""))), ({"known_by", "tasks"}, str, bool, int, str), n) for n, c in clients.ALL.items()]
-        self.assertEqual({n: c["tasks"] for n, c in clients.ALL.items()}, {"claude": True, "codex": True, "copilot": False}); by = [c["known_by"] for c in clients.ALL.values()]; self.assertEqual([(a, b) for a in by for b in by if a is not b and a.startswith(b)], []); self.assertEqual({n: c.get("hold") for n, c in clients.ALL.items()}, {"claude": 86400, "codex": None, "copilot": None})
+        """Every line of clients.toml is one that is read, and what stands there is what a program gets. Of one that is known by its home only the list of tools hangs on it."""
+        self.assertEqual(clients.ANY, {"tasks": True, "hold": 45, "rings": "https://api2.cursor.sh/automations/webhook/"}); [self.assertEqual((set(c) - {"hold", "waits", "beside", "stays"}, type(c.get("known_by", c.get("home"))), type(c["tasks"]), type(c.get("hold", 1)), type(c.get("waits", ""))), ({"known_by" if "known_by" in c else "home", "tasks"}, str, bool, int, str), n) for n, c in clients.ALL.items()]
+        self.assertEqual({n: c["tasks"] for n, c in clients.ALL.items()}, {"claude": True, "claude-web": True, "codex": True, "copilot": False}); by = [c["known_by"] for c in clients.ALL.values() if "known_by" in c]; self.assertEqual([(a, b) for a in by for b in by if a is not b and a.startswith(b)], []); self.assertEqual({n: c.get("hold") for n, c in clients.ALL.items()}, {"claude": 86400, "claude-web": None, "codex": None, "copilot": None}); self.assertEqual({n: c.get("stays") for n, c in clients.ALL.items()}, {"claude": 20, "claude-web": None, "codex": None, "copilot": None})
         self.assertIs(clients.of(None), clients.ANY); self.assertIs(clients.of("Mozilla/5.0 claude-code/2"), clients.ANY); g = Agent(self.a); us = "copilot-cli/1.0.129"
         ask_ = lambda: g.say("tools/call", {"name": "ask_person", "arguments": {"title": "x", "questions": [{"id": "a", "text": "哪天？", "options": [{"label": "今天"}, {"label": "明天"}]}]}}, User_Agent=us)["result"]; r = ask_(); self.assertEqual(r["resultType"], "complete"); self.assertIn("It is in their inbox", words(r)); self.assertIn("musagetes/waiting", r["_meta"])
         with mock.patch.dict(clients.of(us), tasks=True): self.assertEqual(ask_()["resultType"], "task")
@@ -247,12 +248,12 @@ class Hosted(unittest.TestCase):
     def test_a_program_beside_the_session_hears_only_that_an_answer_is_there(self):
         g = Agent(self.a); q = lambda **kw: g.ask(False, **kw); place = lambda r: r["_meta"]["musagetes/waiting"][len(A):]; look = lambda p: (lambda r, b: (r.status, b.decode()))(*ask("GET", p)); quiet = lambda: sql("update message set at = at - interval '5 s', told_at = told_at - interval '5 s' where todo_id = %s", i)
         r = q(); i = re.search(r"id ([0-9a-f]{32})", words(r))[1]; p = place(r); self.assertTrue(p.startswith(f"/waiting/{i}/")); self.assertEqual(look(p), (200, "wait 5")); self.assertNotIn("_meta", g.ask()); self.assertNotIn("_meta", g.tool("send_report", False, title="成品", html="<p>x</p>", final=True))
-        for age, s in (("1 hour", 15), ("4 days", 300), ("2 days", 30)): sql(f"update todo set added_at = clock_timestamp() - interval '{age}' where id = %s", i); self.assertEqual(look(p), (200, f"wait {s}"))
+        for age, s in (("1 hour", 15), ("4 days", 300), ("2 days", 20)): sql(f"update todo set added_at = clock_timestamp() - interval '{age}' where id = %s", i); self.assertEqual(look(p), (200, f"wait {s}"))
         seen = lambda: sql("select s.voice, s.voice_until, s.seen_at from session s join todo t on t.session = s.id where t.id = %s", i); sql("update session set voice = null, voice_until = null where id = (select session from todo where id = %s)", i); was = seen(); look(p); self.assertEqual(seen(), was)          # that a program waits does not say that the session is there
-        self.a.api(f"save/{i}/a", {"choice": "明天"}); self.assertEqual(look(p)[1], "wait 30"); due(); self.assertEqual(look(p)[1], "wait 30"); quiet(); self.assertEqual([look(p)[1], look(p)[1]], ["go", "go"])          # in the first seconds a held call may be taking it
+        self.a.api(f"save/{i}/a", {"choice": "明天"}); self.assertEqual(look(p)[1], "wait 20"); due(); self.assertEqual(look(p)[1], "wait 20"); quiet(); self.assertEqual([look(p)[1], look(p)[1]], ["go", "go"])          # in the first seconds a held call may be taking it
         l = letter(g.tool("wait_for_answer", False, id=i))["id"]; self.assertEqual(at_last(lambda: look(p)[1], "over"), "over")
         with mock.patch.object(mcp, "HOLD", 1): n = place(g.tool("wait_for_answer", False, id=i, after=l))
-        self.assertTrue(n.startswith(f"/waiting/{i}.{l}/")); self.assertEqual(look(n)[1], "wait 30"); self.a.api(f"save/{i}/a", {"choice": "今天"}); due(); look(n); quiet(); self.assertEqual((look(n)[1], look(p)[1]), ("go", "over"))          # changed afterwards
+        self.assertTrue(n.startswith(f"/waiting/{i}.{l}/")); self.assertEqual(look(n)[1], "wait 20"); self.a.api(f"save/{i}/a", {"choice": "今天"}); due(); look(n); quiet(); self.assertEqual((look(n)[1], look(p)[1]), ("go", "over"))          # changed afterwards
         # the address is good for this one thing, and only while the computer is connected
         o = place(q()); t = o.rpartition("/")[2]; self.assertEqual([look(x)[1] for x in (f"/waiting/{i}/{t}", forged(o), f"/waiting/{i}/x")], ["over"] * 3); self.assertEqual(ask("POST", "/upload/" + t, "x")[0].status, 403); self.assertEqual(ask("POST", o, "x")[0].status, 404); self.assertEqual(look(o)[1], "wait 5")
         with mock.patch.object(accounts, "often", accounts.Often(1, 60)): self.assertEqual([look(o)[1], look(o)[1]], ["wait 5", "wait 30"])
@@ -643,8 +644,9 @@ class Hosted(unittest.TestCase):
         with self.assertRaises(PermissionError): web.H.connect(mock.Mock(form=lambda: {"do": "forget"}), True, self.a.who, "connections")
         self.assertNotIn("删除账号", accounts.connections_page(store.Who("p", "d"), [])); (T.TMP / "config.json").write_text(was); self.assertIn("删除账号", accounts.connections_page(store.Who("p", "d"), []))
     def test_the_page_by_which_a_client_says_who_it_is(self):
-        url = "https://agent.example/client.json"; d = {"client_id": url, "client_name": "Agent <b>", "redirect_uris": [HERE.replace(":4711", "")]}; ps = lambda **kw: "/connect?" + urllib.parse.urlencode({**self.q(), "client_id": url, **kw})
+        url = "https://agent.example/client.json"; d = {"client_id": url, "client_name": "Agent <b>", "redirect_uris": [HERE.replace(":4711", ""), "https://agent.example/back"]}; ps = lambda **kw: "/connect?" + urllib.parse.urlencode({**self.q(), "client_id": url, **kw})
         with mock.patch.object(accounts, "document", lambda u: d): accounts.KNOWN.clear(); r, b = self.a.get(ps()); self.assertEqual(r.status, 200); self.assertIn("agent.example", b.decode()); self.assertNotIn("<b>", b.decode())
+        with mock.patch.object(accounts, "document", lambda u: d): r, b = self.a.get(ps(redirect_uri="https://agent.example/back")); self.assertEqual((r.status, re.findall(r'<p class="to">(.*?)</p>', b.decode())), (200, ["允许后回到 agent.example"]))          # the same host is not named twice
         with mock.patch.object(accounts, "document", lambda u: {**d, "client_id": url + "x"}): accounts.KNOWN.clear(); self.assertEqual(self.a.get(ps())[0].status, 400)
         with mock.patch.object(accounts.socket, "create_connection", side_effect=AssertionError("it called")):
             for host in ("127.0.0.1", "10.0.0.8", "169.254.169.254", "100.100.1.1", "::1", "::ffff:10.0.0.1", "fd00::1", "192.168.1.1"):
@@ -751,13 +753,14 @@ class Rings(unittest.TestCase):
                 b = self.rfile.read(int(self.headers["Content-Length"])); us.rung.append((self.path, dict(self.headers), b)); self.send_response(us.says); us.says // 100 == 3 and self.send_header("Location", us.at + "elsewhere1"); self.send_header("Content-Length", "0"); self.end_headers()
             def log_message(self, *a): pass
         s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H); threading.Thread(target=s.serve_forever, daemon=True).start(); self.addCleanup(s.server_close); self.addCleanup(s.shutdown)
-        self.at = f"http://127.0.0.1:{s.server_port}/webhook/"; p = mock.patch.dict(clients.ANY, rings=self.at); p.start(); self.addCleanup(p.stop); sql("delete from ring"); self.g = Agent(self.a)
+        self.at = f"http://127.0.0.1:{s.server_port}/webhook/"; p = mock.patch.dict(clients.ANY, rings=self.at); p.start(); self.addCleanup(p.stop); sql("delete from ring"); self.g = Agent(self.a); self.g.knows = {}
     def make(self, n="routine-1", g=None):
         t = words((g or self.g).tool("wake_me", url=self.at + n)); return re.search(r"-X POST -o musagetes\.secret '([^']+)'", t)[1][len(A):], t
     def fetch(self, u): r, b = ask("POST", u, b""); return r.status, b.decode()
+    def sends(self, title, g=None): r = (g or self.g).tool("send_report", title=title, html="<p>x</p>", approve="上线"); return r.get("taskId") or re.search(r"\b[0-9a-f]{32}\b", words(r))[0]
     def answered(self, title="上线？", g=None):
         """Something is answered, its minute is over, and nobody waits."""
-        i = (g or self.g).tool("send_report", title=title, html="<p>x</p>", approve="上线")["taskId"]; self.a.api("verdict/" + i, {"verdict": "approve", "log": {}}); self.over(); self.quiet(); return i
+        i = self.sends(title, g); self.a.api("verdict/" + i, {"verdict": "approve", "log": {}}); self.over(); self.quiet(); return i
     def over(self): due(); store.touch(self.a.who.person)          # as the clock does it every second
     def quiet(self): sql("update session set voice_until = clock_timestamp() - interval '1 s'")
     def look(self): was = len(self.rung); ring.minute(); return self.rung[was:]
@@ -771,7 +774,7 @@ class Rings(unittest.TestCase):
         for x in (json.dumps(self.a.api("home")), b"".join(export.pack(self.a.who)).decode("latin-1")): self.assertNotIn(secret, x); self.assertNotIn("routine-1", x)
         self.assertNotIn(secret.encode(), bytes(sql("select sealed from ring")[0][0]))
     def test_it_does_not_ring_while_somebody_waits_or_the_minute_is_not_over(self):
-        self.fetch(self.make()[0]); i = self.g.tool("send_report", title="x", html="<p>x</p>", approve="上线")["taskId"]; self.quiet(); self.assertEqual(self.look(), []); self.a.api("verdict/" + i, {"verdict": "approve", "log": {}}); self.assertEqual(self.look(), []); self.over()
+        self.fetch(self.make()[0]); i = self.sends("x"); self.quiet(); self.assertEqual(self.look(), []); self.a.api("verdict/" + i, {"verdict": "approve", "log": {}}); self.assertEqual(self.look(), []); self.over()
         sql("update session set voice_until = clock_timestamp() + interval '40 s'"); self.assertEqual(self.look(), []); self.quiet(); self.assertEqual(len(self.look()), 1)
     def test_two_services_ring_once(self):
         """Also when the one looked before the other had written down that it rings."""
@@ -803,7 +806,14 @@ class Rings(unittest.TestCase):
         for who, sees in (("claude-code/2.1.358 (cli)", False), ("codex-mcp-client/0.180.0", False), ("copilot-cli/1.0.129", False), ("somebody/1", True)):
             say = lambda m, **p: self.g.say(m, p, False, User_Agent=who)["result"]; self.assertEqual("wake_me" in [t["name"] for t in say("tools/list")["tools"]], sees); g = words(say("tools/call", name="guide", arguments={})); self.assertEqual((g.count("`wake_me`"), "{{" in g), (2, False) if sees else (0, False))
             r = self.g.say("tools/call", {"name": "wake_me", "arguments": {"url": self.at + "routine-1"}}, False, User_Agent=who); self.assertEqual("result" in r, sees)
-
+        self.g.knows = TASKS; self.assertNotIn("wake_me", [t["name"] for t in self.g.say("tools/list")["result"]["tools"]]); self.assertNotIn("wake_me", words(self.g.tool("guide"))); self.assertNotIn("wake_me", words(self.g.tool("list_sent"))); self.assertNotIn("isError", self.g.tool("wake_me", url=self.at + "routine-1"))          # it says itself that it goes on when a task ends. A bot that had the tool before can still use it
+        for odd in ("x", ["x"], {"extensions": "x"}, {"extensions": None}): self.g.knows = {mcp.META + "clientCapabilities": odd}; self.assertIn("wake_me", [t["name"] for t in self.g.say("tools/list")["result"]["tools"]], odd)
+    def test_claude_on_the_web_does_not_see_it_either(self):
+        """It says that it knows tasks when it calls a tool, and not yet when it asks for the list for the first time. Where it signed in from says who it is, by a page of its own or registered."""
+        self.g.knows = {}; sees = lambda g=self.g, **h: "wake_me" in [t["name"] for t in g.say("tools/list", **h)["result"]["tools"]]; self.assertTrue(sees()); at = lambda i: sql("update ticket set asked = jsonb_build_object('client', %s::text) where credential_id = %s and kind = 'refresh'", i, store.sign_in(self.g.keys["access_token"].encode())[0].device)
+        for i, there in (("https://claude.ai/oauth/client.json", False), (accounts.signed("client", ["Claude", ["https://claude.ai/api/mcp/auth_callback"]]), False), (accounts.signed("client", ["Claude", ["https://claude.ai.example/back"]]), True), ("https://example/claude.ai", True), ("claude.ai", True), ("", True), (None, True)): at(i); self.assertEqual(sees(), there, i)
+        self.g.id = "https://claude.ai/oauth/client.json"; at(self.g.id); r, self.g.keys = self.g.refresh(); self.assertEqual(r, 200)          # its keys are renewed, and it is still the same
+        self.assertFalse(sees()); sql("delete from ticket where kind = 'refresh' and credential_id = %s", store.sign_in(self.g.keys["access_token"].encode())[0].device); self.assertTrue(sees())
 
 class Board(unittest.TestCase):
     """What the person says reaches all of their sessions at once. One answers, the others say what they know, and nobody but the person is taken for the person."""
@@ -925,6 +935,71 @@ class Board(unittest.TestCase):
                     if not self.said(): break
                     x = Session(d.choice(gs), "zuletzt"); x.hears(); x.got and x.does("take"); done += [r for r in ([x.answers()] if x.got else []) if " " not in r]; self.later(3700)
                 self.assertEqual(self.said(), []); self.assertEqual(sql("select count(*), count(distinct todo_id) from sentence where id = any(%s)", ids), [(2, 2)]); self.assertEqual(sorted(done), sorted(x for x, in sql("select todo_id from sentence where id = any(%s)", ids)))
+class Called(unittest.TestCase):
+    """Whoever listens is called, and does not hear it only when it asks again. What they ask takes nothing from the pages of the person."""
+    setUp = Hosted.setUp; CLAUDE = {"User_Agent": "claude-code/2.1.358 (cli)"}
+    def listens(self, g=None): g = g or Agent(self.a); t = g.tool("wait_for_answer", id="anything")["taskId"]; return lambda: g.say("tasks/get", {"taskId": t}, **self.CLAUDE)["result"]
+    def beside(self, f):
+        """f() on a line of its own, once it stays; and then (what it gave, after how many seconds)."""
+        out, t = [], time.monotonic(); n = sum(mcp.bell.STAY.values()); w = threading.Thread(target=lambda: out.append((f(), time.monotonic() - t)), daemon=True); w.start(); self.assertGreater(at_last(lambda: sum(mcp.bell.STAY.values()) > n, True), 0); return lambda: (w.join(20), out[0])[1]
+    def test_it_is_there_as_soon_as_it_may_be_heard(self):
+        """Nobody moves the clock: eight seconds, in which they can take it back, and no more."""
+        one, two, other = self.listens(), self.listens(), self.listens(Agent(self.b)); ws = [self.beside(x) for x in (one, two)]; o = self.beside(other); t = time.monotonic(); self.a.api("say", {"text": "构建为什么慢", "request_id": "1"})
+        for w in ws: r, _ = w(); self.assertEqual((r["status"], heard(r)["text"]), ("completed", "构建为什么慢"))
+        s = time.monotonic() - t; self.assertGreater(s, 7.9); self.assertLess(s, 11); self.assertEqual(sum(mcp.bell.STAY.values()), 1); mcp.bell.ring(self.b.who.person); self.assertEqual(o()[0]["status"], "working"); self.assertEqual(mcp.bell.STAY, {})
+    def test_a_line_to_one_session_and_what_is_passed_on_call_as_well(self):
+        g, h = Agent(self.a), Agent(self.a); t = g.tool("wait_for_answer", id="anything", about="甲")["taskId"]; w = self.beside(self.listens(h)); g.tool("board", to=next(x["to"] for x in json.loads(words(g.tool("board")))["others"] if x["to"] != t.partition(".")[2]), text="端口是几")
+        r, s = w(); self.assertEqual((r["status"], heard(r)["text"]), ("completed", "端口是几")); self.assertLess(s, 5)
+        i = self.a.api("say", {"text": "x", "request_id": "1"})["id"]; sql("update sentence set at = at - interval '10 s' where id = %s", i); two = h.tool("wait_for_answer", id="anything", about="乙")["taskId"]; its, got = heard(h.task(two)), heard(g.task(t)); self.assertFalse(g.tool("take", id=got["id"]).get("isError"))
+        again = h.tool("wait_for_answer", id="anything", after=its["id"], about="乙")["taskId"]; w = self.beside(lambda: h.say("tasks/get", {"taskId": again}, **self.CLAUDE)["result"]); mcp.bell.DUE.clear(); self.assertFalse(g.tool("pass_on", id=got["id"], to=again.partition(".")[2]).get("isError")); r, s = w(); self.assertEqual((r["status"], heard(r)["text"]), ("completed", "x")); self.assertLess(s, 5)
+    def test_what_comes_when_the_session_is_closed_is_not_read(self):
+        """It hung up while its question was kept. What comes then lies there for whoever asks next with this wait, and does not count as fetched by nobody."""
+        g, h = Agent(self.a), Agent(self.a); g.tool("wait_for_answer", id="anything", about="甲"); t = h.tool("wait_for_answer", id="anything", about="乙")["taskId"]; to = t.partition(".")[2]
+        b = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tasks/get", "params": {"taskId": t, "_meta": {mcp.META + "protocolVersion": V, **TASKS}}}).encode(); c = http.client.HTTPConnection("127.0.0.1", T.SERVER.server_port)
+        c.request("POST", "/mcp", b, {"Authorization": "Bearer " + h.keys["access_token"], "User-Agent": "claude-code/2.1.358 (cli)", "MCP-Protocol-Version": V, "Mcp-Method": "tasks/get"}); self.assertEqual(at_last(lambda: sum(mcp.bell.STAY.values()), 1), 1); c.close()
+        g.tool("board", to=to, text="端口是几"); self.assertEqual(at_last(lambda: sum(mcp.bell.STAY.values()), 0), 0); time.sleep(1); self.assertEqual(sql("select read_at from post where to_session = %s", to), [(None,)]); self.assertEqual(heard(h.task(t))["text"], "端口是几")
+    def test_an_agent_that_is_disconnected_while_it_stays_is_no_fault_of_ours(self):
+        g = Agent(self.a); t = g.tool("wait_for_answer", id="anything")["taskId"]; w = self.beside(lambda: g.say("tasks/get", {"taskId": t}, **self.CLAUDE)); ask("POST", "/revoke", urllib.parse.urlencode({"token": g.keys["refresh_token"], "client_id": g.id})); mcp.bell.ring(self.a.who.person); self.assertEqual(w()[0]["error"]["message"], "no such task")
+    def test_nothing_comes_and_it_asks_again_at_once(self):
+        f = self.listens(); self.assertEqual(Agent(self.a).say("tools/call", {"name": "wait_for_answer", "arguments": {"id": "anything"}}, **self.CLAUDE)["result"]["pollIntervalMs"], 1000)          # from the first question on
+        with mock.patch.dict(clients.ALL["claude"], stays=1): r = f(); self.assertEqual((r["status"], r["pollIntervalMs"]), ("working", 1000))
+        with mock.patch.object(mcp.bell, "MOST", 0): r = f(); self.assertEqual((r["status"], r["pollIntervalMs"]), ("working", 20000))          # no room: it asks as it did before
+        g = Agent(self.a); t = g.tool("wait_for_answer", id="anything")["taskId"]; began = time.monotonic(); self.assertEqual(g.task(t)["pollIntervalMs"], 20000); self.assertLess(time.monotonic() - began, 5)          # a program of which nobody knows how long it waits
+    def test_when_the_service_ends_nobody_is_held(self):
+        w = self.beside(self.listens()); self.addCleanup(setattr, mcp.bell, "over", False); mcp.bell.close(); r, s = w(); self.assertEqual(r["status"], "working"); self.assertLess(s, 5); self.assertIsNone(mcp.bell.stay("x", 0, 9))
+    def test_a_program_beside_the_session_is_called_too(self):
+        g = Agent(self.a); p = g.tool("wait_for_answer", False, id="anything", about="x")["_meta"]["musagetes/waiting"][len(A):]; look = lambda: ask("GET", p)[1].decode()
+        with mock.patch.object(mcp, "BESIDE", 1): self.assertEqual(look(), "wait 1")
+        with mock.patch.object(mcp, "BESIDE", 15): w = self.beside(look); i = self.a.api("say", {"text": "x", "request_id": "1"}); sql("update sentence set at = at - interval '10 s'"); mcp.bell.ring(self.a.who.person); self.assertEqual(w()[0], "go")
+    def test_the_longer_an_answer_is_waited_for_the_less_often_it_is_asked_for(self):
+        g = Agent(self.a); i = g.ask()["taskId"]
+        for age, ms in (("1 minute", 5000), ("1 hour", 15000), ("2 days", 20000), ("20 days", 20000)): sql(f"update todo set added_at = clock_timestamp() - interval '{age}' where id = %s", i); self.assertEqual(g.task(i)["pollIntervalMs"], ms, age)
+    def test_sessions_leave_the_pages_their_way_to_the_database(self):
+        """As many sessions as you like ask at once: the page of the person is there all the same. What a line was used for before counts for nothing."""
+        g = Agent(self.a); stop, held, slow = threading.Event(), [], store.hear; f = self.listens(g)
+        def lies(who, *a):
+            with store.tx(who): held.append(1); stop.wait(20)
+            return slow(who, *a)
+        with mock.patch.object(store, "hear", lies):
+            ws = [threading.Thread(target=f, daemon=True) for _ in range(20)]; [w.start() for w in ws]; self.assertEqual(at_last(lambda: len(held), 16), 16); time.sleep(.5); self.assertEqual(len(held), 16)
+            t = time.monotonic(); self.a.api("home"); self.assertLess(time.monotonic() - t, 3); stop.set(); [w.join(20) for w in ws]
+        self.assertEqual((store.AGENTS._value, store.ROOM._value), (16, 24)); c = http.client.HTTPConnection("127.0.0.1", T.SERVER.server_port, timeout=9); kinds = []; real = store.lent
+        def noted(first): kinds.append(getattr(store.HERE, "agent", None)); return real(first)
+        beside = g.tool("wait_for_answer", False, id="anything", about="x")["_meta"]["musagetes/waiting"][len(A):]
+        with mock.patch.object(store, "lent", noted):
+            for at, agent in ((beside, {True}), ("/health", {False})): kinds.clear(); c.request("GET", at); c.getresponse().read(); self.assertEqual({*kinds}, agent, at)
+        c.close()
+    def test_a_question_without_news_goes_five_times_to_the_database(self):
+        """Each way costs as much as the work itself (scale: 1000 sessions). A connection that was closed meanwhile is no reason to refuse a key."""
+        g = Agent(self.a); t = g.tool("wait_for_answer", id="anything")["taskId"]; g.task(t); n, us = [], threading.get_ident()
+        class Counted:
+            def __init__(self, c): self.c = c
+            def __getattr__(self, k): return getattr(self.c, k)
+            def execute(self, *a): n.append(a[0]); return self.c.execute(*a)
+        store.IDLE[:] = [Counted(c) for c in store.IDLE]; real = psycopg.connect
+        try: who = store.sign_in(g.keys["access_token"].encode())[0]; self.assertIsNone(store.hear(who, t.partition(".")[2])[0]); self.assertEqual(len(n), 5, n)
+        finally: store.IDLE[:] = [c.c if isinstance(c, Counted) else c for c in store.IDLE]
+        self.assertTrue(store.IDLE); [c.close() for c in store.IDLE]; self.assertEqual(g.task(t)["status"], "working")
 class WithoutAWayOut(unittest.TestCase):
     """A service whose network lets nothing out, and agents that come with a key instead of a browser."""
     URL = "https://agent.example/client.json"; PAGE = {"client_id": URL, "client_name": "Agent", "redirect_uris": ["http://localhost/callback"]}
@@ -1648,7 +1723,7 @@ class Split(unittest.TestCase):
                 have = [part.index(x) for x in (get, add, f"{c} mcp login musagetes")]; self.assertEqual(have, sorted(have)); self.assertEqual(no.count(f"{c} mcp add"), 1)
     def test_the_guide_is_the_one_of_today_and_says_when_the_card_is_old(self):
         g = Agent(self.p); f = T.TMP / "config.json"; was = f.read_text(); self.addCleanup(f.write_text, was); have = {k: v for k, v in json.loads(was).items() if k != "site"}; f.write_text(json.dumps({**have, "site": "https://site.example/"}))
-        for new in (True, False): t = words(g.tool("guide", new)); self.assertEqual({n["name"] for n in mcp.TOOLS} - set(re.findall(r"`(\w+)`", t)), set()); self.assertIn('`about: "report"`', t); self.assertNotIn("{{", t); self.assertNotRegex(t, r"connect\.sh|Set up|\bcurl\b|\bsh\b")          # it is no way onto anybody's computer
+        for new in (True, False): t = words(g.tool("guide", new)); self.assertEqual({n["name"] for n in mcp.TOOLS} - set(re.findall(r"`(\w+)`", t)), {"wake_me"} if new else set()); self.assertIn('`about: "report"`', t); self.assertNotIn("{{", t); self.assertNotRegex(t, r"connect\.sh|Set up|\bcurl\b|\bsh\b")          # it is no way onto anybody's computer
         with mock.patch.object(mcp, "CARD", 2):
             for card, old in ((1, True), (2, False), (None, False), ("1", False)): t = words(g.tool("guide", card=card)); self.assertEqual("card on this computer is old" in t, old, card); self.assertEqual("stands at https://site.example," in t, old)
             f.write_text(json.dumps(have)); t = words(g.tool("guide", card=1)); self.assertNotIn("old", t.partition("##")[0]); self.assertNotRegex(t, r"\{\{|/style/|None"); self.assertIn("`send_report`", t); self.assertIn('`about: "report"`', t)          # a service without a site has no line to send anybody to, and the form all the same
@@ -1656,7 +1731,10 @@ class Split(unittest.TestCase):
         g = Agent(self.p); t = words(g.tool("guide", about="report")); d = mcp.REPO / "skills/style"; page = (d / "report.html").read_text(); self.assertTrue(t.endswith(page)); self.assertIn((d / "ASKING.md").read_text(), t); self.assertIn("## Which piece when", t); self.assertNotIn("example.html", t)          # it names nothing that it does not give
         for x in (None, "", "something"): self.assertNotIn("<!doctype", words(g.tool("guide", about=x)))
     def test_every_tool_says_all_three_of_what_it_does(self):
-        for t in mcp.TOOLS: self.assertEqual({k: type(v) for k, v in t["annotations"].items()}, dict.fromkeys(("readOnlyHint", "destructiveHint", "openWorldHint"), bool), t["name"]); self.assertTrue(t["title"] and t["description"])
+        for t in mcp.TOOLS: self.assertEqual({k: type(v) for k, v in t["annotations"].items()}, {"title": str, **dict.fromkeys(("readOnlyHint", "destructiveHint", "openWorldHint"), bool)}, t["name"]); self.assertEqual(t["annotations"]["title"], t["title"]); self.assertTrue(t["title"] and t["description"])
+        says = lambda x: [v for k, y in x.items() for v in ([y] if k == "description" and isinstance(y, str) else says(y) if isinstance(y, dict) else [])] if isinstance(x, dict) else []
+        for t in mcp.TOOLS:
+            for d in says(t): self.assertNotRegex(d, r"(?i)\bguide\b|\b(do not|don't|must|never to|yourself|need not|always call|before you use|without asking)\b", t["name"]); self.assertTrue(d.isascii(), t["name"])          # for Claude's directory we declare that no description tells the model how to behave. What an agent should do stands in the guide
         # to fetch a letter marks it as read, and `list_sent` then says `collected`: that is no reading alone, although Claude Code in plan mode therefore asks before each call, also after "don't ask again" (tried 2026-12-26 with 2.1.358; in the other modes and in Codex nothing changes)
         self.assertEqual({t["name"] for t in mcp.TOOLS if t["annotations"]["readOnlyHint"]}, {"guide", "list_sent"})
     def test_the_page_that_says_what_this_is(self):

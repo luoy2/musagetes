@@ -10,6 +10,7 @@ import psycopg
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
+import bell
 import rules
 import files
 from config import ROOT, config, database
@@ -34,6 +35,7 @@ def worded(e):
     if code[:2] in ("08", "25", "40", "53", "55", "57") or not code and isinstance(e, (psycopg.OperationalError, psycopg.InterfaceError)): return Down(text)
     return e
 ROOM = threading.BoundedSemaphore(24); IDLE = []
+AGENTS, HERE = threading.BoundedSemaphore(16), threading.local()          # HERE.agent: a session asks. They have no more than so many of them at once, and the rest is there for the pages of the person
 def dsn():
     if d := database(): return d
     raise RuntimeError("no database is named: put `database` into the configuration file")
@@ -46,18 +48,20 @@ def begun(c, begin):
     raise Down("somebody keeps closing it")
 also = lambda: ("", ())                       # what else is said to the database as a transaction begins: hosted/ puts it there
 @contextmanager
-def tx(who=Who(), begin="begin"):
-    if not ROOM.acquire(timeout=10): raise Down("busy")
+def lent(first):
+    """A connection, and what `first` gave on it. It may be done twice: the database can have been started again since a connection was used."""
+    agent = getattr(HERE, "agent", False)
+    if agent and not AGENTS.acquire(timeout=10): raise Down("busy")
+    if not ROOM.acquire(timeout=10): agent and AGENTS.release(); raise Down("busy")
     c = None
     try:
         while True:
             try: c = IDLE.pop(); kept = True
             except IndexError: c = psycopg.connect(dsn(), autocommit=True, prepare_threshold=None, row_factory=dict_row, connect_timeout=5); kept = False
-            try: begun(c, begin); more, said = also(); c.execute("select begin_as(%s, %s)" + more, (*who[:2], *said)); break
+            try: got = first(c); break
             except psycopg.Error:
-                if not (kept and c.closed): raise                               # the database was started again since this one was used
-        yield c
-        c.execute("commit")
+                if not (kept and c.closed): raise
+        yield c, got
     except psycopg.Error as e: raise worded(e) from e
     finally:
         if c and not c.closed:
@@ -65,7 +69,11 @@ def tx(who=Who(), begin="begin"):
                 if c.info.transaction_status: c.execute("rollback")
                 IDLE.append(c)
             except psycopg.Error: c.close()
-        ROOM.release()
+        ROOM.release(); agent and AGENTS.release()
+@contextmanager
+def tx(who=Who(), begin="begin"):
+    def start(c): begun(c, begin); more, said = also(); c.execute("select begin_as(%s, %s)" + more, (*who[:2], *said))
+    with lent(start) as (c, _): yield c; c.execute("commit")
 def J(v): return Jsonb(v, lambda v: json.dumps(v, ensure_ascii=False).encode(errors="replace"))             # a text cut in the middle of an emoji is still a text
 def do(c, fn, *a, **kw):
     """One function of the database, with one value as its reply."""
@@ -153,7 +161,7 @@ def sha(secret): return hashlib.sha256(secret).digest()
 
 # ---------- who is it ----------
 def sign_in(secret):
-    with tx() as c: r = c.execute("select * from sign_in(%s)", (secret,)).fetchone()
+    with lent(lambda c: c.execute("select * from sign_in(%s)", (secret,)).fetchone()) as (_, r): pass          # it only reads, and every request begins with it: one way to the database instead of four
     return r and (Who(str(r["person_id"]), r["credential_id"], r.get("signed_in_at")), r["kind"])
 def phone(person, secret, name):
     if secret and (r := sign_in(secret.encode())) and r[1] == "browser" and r[0].person == person: return r[0], None
@@ -433,7 +441,8 @@ def say_to_any(who, text, request):
     text = text.replace("\0", "").strip() if isinstance(text, str) else ""
     if not 0 < len(text) <= 4000: raise ValueError("text: 1 to 4000 characters")
     if not isinstance(request, str) or not 0 < len(request) <= 200: raise ValueError("request_id is needed")
-    with tx(who) as c: return do(c, "say_sentence", text, request)
+    with tx(who) as c: i = do(c, "say_sentence", text, request)
+    bell.ring(who.person, 8.2); return i          # until then they can take it back (due_for)
 def unsay(who, i):
     """Whether an agent may have it already."""
     with tx(who) as c: return do(c, "drop_sentence", i)
@@ -458,8 +467,8 @@ def sessions_there(c, s=None, mine=None):
 def hear(who, i, itself=True):
     """(the letter this wait has to bring, or None; since when it waits; whether the agent has it already). Its id is this session's own: it says who answers, and which wait comes after it."""
     with tx(who) as c:
-        h = c.execute("select * from hear_anything(%s, %s, %s)", (who.keyed, i, itself)).fetchone(); at = one(c, "select at from listener where id = %s", i)["at"]
-        if not h: return None, at, False
+        h = one(c, "select h.*, l.at from (select) x left join lateral hear_anything(%s, %s, %s) h on true left join listener l on l.id = %s", who.keyed, i, itself, i); at = h["at"]
+        if not h["letter"]: return None, at, False
         if not itself: return h["letter"], at, h["had"]
         me = one(c, "select session_of(l) as s from listener l where id = %s", i)["s"]
         if h["post"]:
@@ -481,7 +490,8 @@ def take(who, letter, why=None):
 def write_line(who, letter, to, text):
     text = text.replace("\0", "").strip() if isinstance(text, str) else ""
     if not 0 < len(text) <= 500: raise ValueError("text: one line, 1 to 500 characters")
-    with tx(who) as c: return do(c, "write_post", who.keyed, letter or None, to or None, text)
+    with tx(who) as c: there = do(c, "write_post", who.keyed, letter or None, to or None, text)
+    to and bell.ring(who.person); return there
 def board(who, letter):
     """What a session sees of the board: the lines, and who has taken it."""
     with tx(who) as c:
@@ -497,7 +507,8 @@ def share_board(who, i, on):
     with tx(who) as c: do(c, "share_board", i, on)
 def pass_on(who, letter, to, why=None):
     """True: it was to themselves, and they have it now."""
-    with tx(who) as c: return do(c, "pass_to", who.keyed, letter, to, rules.line(why, 300) or None if isinstance(why, str) else None)
+    with tx(who) as c: own = do(c, "pass_to", who.keyed, letter, to, rules.line(why, 300) or None if isinstance(why, str) else None)
+    own or bell.ring(who.person); return own
 def clear_listeners():
     with tx() as c: do(c, "clear_listeners")
 def belongings(who):
@@ -1122,6 +1133,9 @@ def untouched(who):
     with tx(who) as c:
         if c.execute("select from todo union all select from removed limit 1").fetchone() is not None: return None          # also one that they have deleted
         r = c.execute("select asked->>'tongue' as t from ticket where credential_id = %s and kind = 'code'", (who.device,)).fetchone(); return r and r["t"] or "en"
+def program(who):
+    """The id of the program that this connection signed in with, or None."""
+    with tx(who) as c: r = c.execute("select asked->>'client' as i from ticket where credential_id = %s and kind = 'refresh' order by expires_at desc limit 1", (who.device,)).fetchone(); return r and r["i"]
 def is_request(who, t, request):
     """Whether this to-do was made by the call of this number."""
     with tx(who) as c: return c.execute("select 1 from act where todo_id = %s and request_id = %s", (t, request)).fetchone() is not None

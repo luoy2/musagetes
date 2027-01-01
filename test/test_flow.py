@@ -656,6 +656,16 @@ class Minute(Base):
         got = self.agent("read")["letters"]; self.assertEqual(len(got), 3); self.assertEqual([l["answers"][0]["choice"] for l in got if l["kind"] == "answers"], ["明天"]); self.assertFalse([l for l in got if "replaces" in l or "changed" in l or "withdrawn" in l]); self.assertEqual(self.letters(u), [])
         self.assertEqual(self.notices(told=[n[0]["id"]]), []); self.later(599); self.assertEqual(self.notices(), []); self.later(2); self.assertIn("有 3 封信", self.notices()[0]["text"])                # not confirmed: said again after ten minutes, together
         self.assertEqual(self.agent("got", ids=[l["id"] for l in got]), {"read": 3}); self.later(9000); self.assertEqual(self.notices(), [])
+    def test_the_clock_of_the_tests_and_the_service_never_wait_for_each_other(self):
+        """Found 2026-12-27: the clock changed every row while the service changed two of them in another order. Both orders, for nobody knows in which the clock goes through them."""
+        two = [self.ask("a"), self.ask("a")]
+        for first, then in (two, two[::-1]):
+            with psycopg.connect(f"host={TMP} dbname=t user=host options='-c search_path=musagetes'") as c:
+                c.execute("update todo set title = title where id = %s", (first,)); no = []
+                def go():
+                    try: go_on(sql, 1)
+                    except psycopg.Error as e: no.append(type(e).__name__)
+                w = threading.Thread(target=go); w.start(); w.join(.5); self.assertTrue(w.is_alive()); c.execute("update todo set title = title where id = %s", (then,)); c.commit(); w.join(20); self.assertEqual((w.is_alive(), no), (False, []))
     def test_a_session_that_looks_while_it_works_gets_only_what_has_waited(self):
         """Found in a review: a yes was fetched ten seconds after it was sent, and the no that they put in its place came when all was done."""
         self.tid = self.report(); self.post("send/" + self.tid, {"shown": [x["id"] for x in self.heard()]}); self.assertEqual(len(self.letters()), 1); self.assertEqual(self.agent("read", id="due")["letters"], []); self.later(61); self.assertEqual([m["id"] for m in self.agent("read", id="due")["letters"]], self.letters()[:1])

@@ -2,7 +2,7 @@
 The phone comes in by the login that `tailscale serve` adds, an agent's computer by its token. What the replies hold is in database/contract.md."""
 import base64, functools, hashlib, itertools, json, os, re, secrets, select, signal, socket, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-import accounts, capabilities, clients, counts, export, front, layer, listen, mcp, rules, store, words
+import accounts, bell, capabilities, clients, counts, export, front, layer, listen, mcp, rules, store, words
 from config import COMPUTER, PORT, REPO, ROOT, config, fault, now
 from words import say
 
@@ -88,6 +88,7 @@ class H(BaseHTTPRequestHandler):
     def parse_request(self):
         """Where every request comes in. One whose end can be read in two ways is not answered further than that, and nothing behind it on the line is a request: what stands in front of us may have read it the other way."""
         if not super().parse_request(): return False
+        store.HERE.agent = a = self.path.startswith(("/mcp", "/waiting/", "/agent/")); store.HERE.line = a and self.connection or None          # on one line the next request can be a page's
         h = self.headers; n, te = ([x.strip() for x in h.get_all(k) or []] for k in ("Content-Length", "Transfer-Encoding")); self.unread = bool(te or n and n != ["0"])
         if not (h.defects or h.get_payload() or any(re.search(r"\s", k) for k in h) or len(n + te) > 1 or te and te[0].lower() != "chunked" or n and not re.fullmatch("[0-9]{1,15}", n[0])): return True
         self.close_connection = True; self.send(400, {"error": "where does it end?"}); return False
@@ -504,7 +505,7 @@ def serve():
     def end(*_):
         until = time.monotonic() + 3
         try:
-            worker.STOP.set(); s.leave(until, worker.BUSY)
+            worker.STOP.set(); bell.close(); s.leave(until, worker.BUSY)
         finally:
             try: listen.quit()
             finally: os._exit(0)

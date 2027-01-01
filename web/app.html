@@ -1096,11 +1096,13 @@ let numbers=[],said=[],shown=null,takes=false,slid=0,landed=null              //
 const snap=data=>JSON.stringify({...data,numbers:undefined})                   // a number that changes moves nothing but itself
 const surveysOf=o=>o&&JSON.stringify(JSON.parse(o).surveys)
 // What arrives while a task is open joins the list. The open task stays as it is.
-async function keepList(){
- const page=v,was=wrote
+let looks=0                                                                        // the newest look at the list: one that began before it says nothing new any more
+const lookNow=()=>({page:v,was:wrote,n:++looks,data:backend.load()})
+async function keepList(look=lookNow()){
+ const {page,was}=look
  try{
-  const data=await backend.load(), next=outline(data)
-  if(v!==page||pending||busy||wrote!==was||stranger())return
+  const data=await look.data, next=outline(data)
+  if(v!==page||look.n!==looks||pending||busy||wrote!==was||stranger())return
   caught=was;count(data.numbers);keepBoard()
   if(next===outlined&&JSON.stringify(plan)===JSON.stringify(data.plan)){if(follow()){v.scroll=mainScroll();render()};return}           // what is left of the speech may have been taken over alone, by usedUp()
   const asked=surveysOf(outlined)!==surveysOf(next)
@@ -1268,15 +1270,16 @@ function arrive(){
 }
 let atList=null                                                                   // the look at the list on its way because a report's rows were refused
 let caught=0,tried=0                                                              // what of theirs the list shows, and what it was read for on the page they are still on
-function scheduleRead(){
+const drafting=()=>v.page==='check'&&(!v.fetched||v.doc.stage==='working')||writing()          // what they said is still being written down: then that is read, and not the list
+function scheduleRead(back){
  clearTimeout(pollTimer)
- if(document.hidden||v.problem&&!v.misses&&!writing()&&!(v.page==='check'&&(!v.fetched||v.doc.stage==='working'))||holding.of(v.doc?.id)&&!v.recording)return             // a recording that did not begin holds up nothing that was said before it
+ if(document.hidden||v.problem&&!v.misses&&!drafting()||holding.of(v.doc?.id)&&!v.recording)return             // a recording that did not begin holds up nothing that was said before it
  const read=(f,ms)=>setTimeout(f,caught!==wrote&&tried!==wrote?0:ms)               // what they did themselves moves in the list at once, not later under their finger: as soon as it is read, on a phone when they are back at it
  if(v.page==='home'){
   const urgent=docs.some(d=>d.stage==='working')||Date.now()<watchUntil
   pollTimer=read(refresh,urgent?950:5000)
- }else if(v.page==='check'&&(!v.fetched||v.doc.stage==='working')||writing())pollTimer=setTimeout(readDraft,v.misses?1500:v.fetched||capture()?450:0)
- else if(listed()||docs.some(d=>d.stage==='working'))pollTimer=read(keepList,docs.some(d=>d.stage==='working')||Date.now()<watchUntil?1500:5000)
+ }else if(drafting())pollTimer=setTimeout(readDraft,v.misses?1500:v.fetched||capture()?450:0)
+ else if(listed()||docs.some(d=>d.stage==='working'))pollTimer=read(keepList,back?0:docs.some(d=>d.stage==='working')||Date.now()<watchUntil?1500:5000)
 }
 // An open letter follows its entry, which has another id since it has left or was changed, or the same one with other words from another device, with those words: not under somebody who writes, and not while a request is on its way.
 const follows=(l,x)=>Object.assign(l,{id:x.id,left:x.left,asker:x.asker,silent:x.silent,approval:x.approval,page:x.page})          // which letter it is, and how new. The version never goes without the rows it is of
@@ -1321,7 +1324,9 @@ function askWho(){
  const n=++asking
  kept.held=true;heldAt=performance.now()
  unasked=!!capture()
- if(!unasked)(v.page==='home'?refresh():backend.load().catch(()=>{})).then(()=>{if(n!==asking)return;if(capture()){unasked=true;return}kept.held=false;if(stranger())return;alike();kept.now()})
+ if(unasked)return
+ const look=v.page==='home'?null:lookNow()
+ ;(look?look.data.catch(()=>{}):refresh()).then(()=>{if(n!==asking)return;if(capture()){unasked=true;return}kept.held=false;if(stranger())return;alike();kept.now();if(look&&listed()&&!drafting())keepList(look)})          // and what an agent in the next tab has just put there stands in the list
 }
 // They have stopped speaking, and what had to wait for it is done.
 function rested(s){unasked||=!!s.gone;if(capture())return;if(unasked)askWho();else if(s.kind==='report'||s.kind==='field'&&!stranger())alike()}          // over a report the last of the sound is still being stored, and the page does not leave for anybody before that
@@ -1334,7 +1339,7 @@ document.addEventListener('visibilitychange',()=>{
  if(stranger())return
  if(v.page==='loading'){refresh();return}                  // the list on its way may be of whoever was signed in before
  const ask=brought&&!remark()&&(!capture()||capture().field)
- if(!ask||v.page!=='home')scheduleRead()
+ if(!ask||v.page!=='home')scheduleRead(!ask)
  if(ask)askWho()
  const d=v.doc,paper=d&&papers.get(d.id)
  if(paper&&!paper.ready)setTimeout(()=>{if(!paper.ready&&papers.get(d.id)===paper&&!capture())anew(d)},1500)

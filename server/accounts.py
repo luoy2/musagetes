@@ -58,6 +58,9 @@ def place(uri):
 def may(uri, known):
     """Letter by letter as it was registered. Only the port of the user's own computer is free, for the agent takes any that is open."""
     p = place(uri); return bool(p) and (uri in known or p[1] and any((k := place(x)) and k[1] and k[0] == p[0] for x in known))
+def hosts(i):
+    """Where the program with this id is at home: the host of its page, or those it may be answered at. It fetches nothing."""
+    v = opened("client", i); return {urllib.parse.urlsplit(u).hostname for u in (v[1] if v else [i or ""])}
 def register(q):
     """RFC 7591 without a table: the id holds what was registered, signed by us."""
     uris = q.get("redirect_uris")
@@ -298,7 +301,7 @@ def agree_page(who, q, person, changed=False):
     pick = "".join(f'<label><input type="radio" name="renews" value="{E(x["id"])}"><span>{E(x["name"])}<br><small>{E(how)}</small></span></label>' for x, how in told_apart(old))
     return page(f'<style>small{{color:var(--soft)}}label span{{overflow-wrap:anywhere;min-width:0}}</style><h1>{say("允许 {0} 连接？", E(c[0]))}</h1>{"<p role=alert>" + say("连接刚刚变过，请再选一次。") + "</p>" if changed else ""}<p>{E(person)}</p><ul><li>{say("给你发问卷和报告")}</li><li>{say("只看得到你对这些的答复")}</li></ul><form method="post" action="/connect">{fields(q)}<input type="hidden" name="proof" value="{E(signed("agree", [who.person, who.device, q, {x["id"]: x["state"] for x in old}], 900))}">'
         + (f'<label><input type="radio" name="renews" value="" checked>{say("新的电脑")}</label>{pick}' if old else "") + f'<button name="do" value="yes">{say("允许")}</button><button name="do" value="no" class="second">{say("取消")}</button></form>'
-        f'<p class="to">{say("允许后回到这台电脑") if place(q["redirect_uri"])[1] else say("允许后回到 {0}", E(host))}{" · " + E(c[2]) if c[2] else ""}</p>'), None
+        f'<p class="to">{say("允许后回到这台电脑") if place(q["redirect_uri"])[1] else say("允许后回到 {0}", E(host))}{" · " + E(c[2]) if c[2] and c[2] != host else ""}</p>'), None
 def agreed(who, q):
     """Where the browser goes after the tap. The proof ties the tap to the page this browser was shown, letter by letter, and to the connections it listed as they were then."""
     asked = {k: q[k] for k in ASKED if q.get(k)}
