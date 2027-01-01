@@ -1,4 +1,4 @@
--- What is in force in the database, up to step 039-ring. Written by `.venv/bin/python database/now.py`: to be read, never run and never changed by hand.
+-- What is in force in the database, up to step 040-approved-after-all. Written by `.venv/bin/python database/now.py`: to be read, never run and never changed by hand.
 -- A change is a new step in database/migrations; then the command writes this file anew.
 -- Here in the words of Postgres: tables and views, then the functions by name, each with its comments and the file that wrote it last.
 -- Not here: the comments of the tables, the rights, whom a function belongs to, and the settings of the logins. They stand in schema.sql and the steps.
@@ -2333,9 +2333,10 @@ create function sentence_of(letter text) RETURNS text LANGUAGE sql STABLE SECURI
 -- migrations/035-board.sql
 create function session_of(l listener) RETURNS text LANGUAGE sql IMMUTABLE SET search_path TO 'musagetes', 'pg_temp' as $$ select coalesce(l.session, l.id) $$;
 
--- Where speech is used up they type over a report that they have open. It goes the way of a tap: a minute, and it can be taken back. It is a remark and never an approval. On a page that was never opened nobody can have remarked anything, so there it stays as it was.
--- The function of step 012 anew, one condition in it; the program before this step runs with it.
--- migrations/022-a-whole-report.sql
+-- Whoever had sent remarks about a report and not approved it can approve it after all: the button stays below what they sent. Until now a first verdict was refused once a letter had gone out.
+-- The function of step 022 anew, one condition in it. What is typed over a report that they have open goes the way of a tap, and is a remark and never an approval.
+-- The program before this step runs with it: it asks for no such thing, and refuses by itself a verdict from a page that does not know of the letter.
+-- migrations/040-approved-after-all.sql
 create function set_rows(t text, rows jsonb, request text DEFAULT NULL::text, seen bigint DEFAULT NULL::bigint, said jsonb DEFAULT NULL::jsonb, edits jsonb DEFAULT NULL::jsonb) RETURNS bigint LANGUAGE plpgsql SET search_path TO 'musagetes', 'pg_temp' as $$
 declare d todo; k text; v jsonb; i item; a act; before bigint;
 begin
@@ -2353,7 +2354,7 @@ begin
       if v->>'choice' is not null and not exists (select from jsonb_array_elements(coalesce(nullif(i.said->'options', 'null'), '[]')) o where o->>'label' = v->>'choice') then perform refuse('unknown choice', 'MU400'); end if;
     elsif d.kind = 'report' and k = 'tap' then
       if v->>'kind' = 'approve' and v->>'target' is distinct from d.approve or v->>'kind' not in ('approve', 'none') and (v->>'kind' <> 'note' or i.sent is null and i.stands is null) then perform refuse('no such verdict', 'MU400'); end if;       -- a verdict can be changed into words, also while it waits
-      if d.stage = 'done' and i.sent is null and i.stands is null then perform refuse('changed'); end if;
+      if d.stage = 'done' and i.sent is null and i.stands is null and v->>'kind' is distinct from 'approve' then perform refuse('changed'); end if;       -- who sent remarks can still approve
     elsif k like 'note-%' then
       if d.letter_id is null and d.leaves_at is null and (d.kind = 'questions' or d.stage <> 'open' or d.opened_at is null and not exists (select from act where todo_id = t and by = 'person' and (kind = 'send' or kind = 'set' and body ? 'hold'))) then perform refuse('changed'); end if;
     elsif i.id is null then perform refuse('no such row', 'MU404');

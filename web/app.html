@@ -367,7 +367,7 @@ time{font-variant-numeric:tabular-nums}
 #app[data-pending] .primary{opacity:.72}
 
 #app[aria-busy=true] :is(main,.libraryList){overflow:hidden}
-[data-act=approve]{transition:opacity .15s}
+[data-act=approve]{flex:none;transition:opacity .15s}
 [data-early]{opacity:.4}
 #app[aria-busy=true] button:active,#app[aria-disabled=true] button:active{opacity:1}
 .srOnly{position:absolute;top:0;left:0;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -699,7 +699,8 @@ main.room{margin-bottom:calc(64px + env(safe-area-inset-bottom))}          /* #t
 .queue>.row.mine{font-weight:400}
 .told .itemTitle{flex:1 1 0}
 .told .under{flex:1 0 100%;min-width:0;font-size:14px;line-height:20px;font-weight:400;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-:is(.told.mine .itemTitle,.saying){text-indent:-.46em}
+:is(.told.mine .itemTitle,.saying,.of){text-indent:-.46em}
+.of{padding:12px 0;overflow-wrap:anywhere}
 .told.open .itemTitle{display:block}
 .told.fresh{animation:landed .45s cubic-bezier(.2,.75,.2,1)}
 @keyframes landed{from{transform:translateY(-58px);opacity:0}}
@@ -1040,11 +1041,11 @@ function pale(){
 }
 const saysNone=()=>v.page==='check'&&!!v.fetched&&!rows().length&&!v.pad.note.trim()          // what they said is all deleted: the button that sends it has become the one that says there is nothing
 function sighted(){
- const act=saysNone()?'[data-act=send]':'[data-act=approve]',b=!busy&&!document.hidden&&!('telling' in document.body.dataset)&&(v.page==='doc'||saysNone())&&$(act)
+ const act=saysNone()?'[data-act=send]':'[data-act=approve]',b=!busy&&!document.hidden&&!('telling' in document.body.dataset)&&(v.page==='doc'||unapproved()||saysNone())&&$(act)
  if(!b){stands=null;$('[data-early]')?.removeAttribute('data-early');return}
- const on=JSON.stringify([act,v.doc.id,v.doc.approve,!!papers.get(v.doc.id)?.ready])
+ const d=v.page==='letter'?{id:v.letter.todo,approve:v.letter.approval}:v.doc,on=JSON.stringify([act,d.id,d.approve,!!papers.get(d.id)?.ready])
  if(stands?.page===v&&stands.on===on)return pale()
- const ready=papers.get(v.doc.id)?.ready,mine=stands={page:v,on,act,at:Infinity,wait:v.chosen&&v.page==='doc'&&!v.doc.approve?350:700}
+ const ready=papers.get(d.id)?.ready,mine=stands={page:v,on,act,at:Infinity,wait:v.chosen&&v.page==='doc'&&!d.approve?350:700}
  if(ready)delete v.chosen
  pale();fromSight(at=>{mine.at=at;if(stands===mine)pale()})
 }
@@ -1088,7 +1089,7 @@ function unfold(){
 }
 wide.onchange=()=>{if(v.page==='home'){v.scroll=mainScroll();render()}else{besideReport();scheduleRead()}}
 const outline=d=>JSON.stringify({plan:d.plan,said:d.said,surveys:d.surveys.map(s=>s.questions.map(q=>[q.id,q.saved])),docs:d.docs.map(x=>[x.id,x.stage,x.silent,x.count,x.asked]),done:doneMark(d.done)})
-const doneMark=d=>JSON.stringify(d.entries.map(x=>[x.id,x.title,x.picked,x.unread,x.page,x.editable,x.silent,x.approval,x.rows]))
+const doneMark=d=>JSON.stringify(d.entries.map(x=>[x.id,x.title,x.picked,x.unread,x.page,x.editable,x.silent,x.approval,x.asked,x.rows]))
 let outlined=''
 // Numbers that scripts of the agents bring, and what was said to no agent in particular. Neither is work that waits for them.
 let numbers=[],said=[],shown=null,takes=false,slid=0,landed=null              // shown: the number or the sentence that stands open. takes: this service knows what to do with a sentence
@@ -1369,8 +1370,9 @@ function period(at){
  return days<1?say`今天`:days<2?say`昨天`:days<8?say`过去 7 天`:days<31?say`过去 30 天`:spaced(then.toLocaleDateString(tongue,{year:'numeric',month:'long'}))
 }
 // asked: what they had said, and this is what came of it.
-function entry(action,title,status='',asked=''){
- return btn(action,'<span class="itemTitle" title="'+esc(title)+'">'+copy(title)+'</span>'+status+(asked?'<span class="under">'+quoted(asked)+'</span>':''),'row'+(asked?' told':''))
+function entry(action,title,status='',asked='',each=[]){
+ const under=asked?quoted(asked):each.map(copy).join('　')
+ return btn(action,'<span class="itemTitle" title="'+esc(title)+'">'+copy(title)+'</span>'+status+(under?'<span class="under">'+under+'</span>':''),'row'+(under?' told':''))
 }
 const dots=()=>'<span class="dots" role="img" aria-label="'+say`处理中`+'"><i></i><i></i><i></i></span>'
 // What the sessions wrote to each other below something the person said. Never in quotes and never bold: those are the person's own words. It is there when it is opened, and no number says so before.
@@ -1404,8 +1406,9 @@ function sentences(){
    (open?'<div class="more"><span>'+age(x.added)+'</span>'+btn('unsay:'+token(x.id),icon('trash'),'trash',say`拿掉`)+'</div>'+board(x.id):'')
  }).join('')
 }
-// Two questions under one title are told apart by what was asked, as before they were answered. One of several has the title.
-const named=x=>{if(ours(x))return x.rows?.[0]?.text||say`反馈`;const asked=x.kind==='answers'&&!surveys.some(s=>s.id===x.todo)?(x.rows||[]).filter(r=>r.about):[];return asked.length===1?asked[0].about:x.title}
+// Two questions under one title are told apart by what was asked, as before they were answered. Several have the title, and under it what each of them asked.
+const questioned=x=>x.kind==='answers'?(x.rows||[]).filter(r=>r.about).map(r=>r.about):[]
+const named=x=>{if(ours(x))return x.rows?.[0]?.text||say`反馈`;const each=surveys.some(s=>s.id===x.todo)?[]:questioned(x);return each.length===1?each[0]:x.title}
 const anewSpoken=x=>docs.some(d=>d.id===x.id)                                     // finished work they talk about again waits above, and only there
 function listing(){
  const found=docs.filter(d=>wanted(d.notice?'notice':ours(d)?'feedback':'artifact',d.title,d.asked||'')||past.waiting.includes(d.id)&&past.tag!=='questions')
@@ -1422,7 +1425,7 @@ function listing(){
   const now=period(x.at)
   if(now!==at)h+=(at?'</section>':'')+'<section class="done"><h2 class="group">'+(at=now)+'</h2>'
   h+=x.kind==='product'?entry('product:'+token(x.id),x.title,(x.unread?'<span class="dot" role="img" aria-label="'+say`未读`+'">'+icon('circle-fill')+'</span>':'')+tag(x),x.asked):
-   entry('letter:'+token(x.id),named(x),x.picked?'<span class="fetched" role="img" aria-label="'+say`已取走`+'">'+icon('check')+'</span>'+tag(x):x.picked===null?tag(x):marks(x,'<small class="unpicked" data-left="'+esc(x.left||x.at)+'"></small>'),x.asked)
+   entry('letter:'+token(x.id),named(x),x.picked?'<span class="fetched" role="img" aria-label="'+say`已取走`+'">'+icon('check')+'</span>'+tag(x):x.picked===null?tag(x):marks(x,'<small class="unpicked" data-left="'+esc(x.left||x.at)+'"></small>'),x.asked,questioned(x).length>1?questioned(x):[])
  }
  if(at)h+='</section>'
  if(past.failed)h+='<p class="notice" role="alert">'+esc(past.failed)+btn('more-past',say`再试一次`,'link')+'</p>'
@@ -2843,12 +2846,14 @@ function sendDraft(){
  },say`发送失败`,()=>{offer(null);through(d.id);holding.told(d.id);trail.push({doc:d.id});finished(true)},()=>retry,retry)
 }
 // How the session is told that gets a changed answer. A service from before this page says nothing of it, and a connection that is long gone has no name any more.
-const resend=a=>a?.name?say`原来的回答会被覆盖，并重新发给 ${esc(a.name)}。`:!a?.program?say`原来的回答会被覆盖，并重新发给当时提问的 agent。`:a.folder?say`原来的回答会被覆盖，并重新发给 ${esc(a.folder)} 里的 ${esc(a.program)}。`:say`原来的回答会被覆盖，并重新发给原来的 ${esc(a.program)}。`
+const resend=a=>a?.name?say`原来的回答会被覆盖，并重新发给 ${esc(a.name)}。`:!a?.program?say`原来的回答会被覆盖，并重新发给当时提问的 agent。`:a.folder?say`原来的回答会被覆盖，并重新发给 ${esc(a.folder)} 里的 ${esc(a.program)}。`:say`原来的回答会被覆盖，并重新发给当时提问的 agent（${esc(a.program)}）。`
+// They sent remarks and approved nothing: they still can, here, and it goes the way of every change.
+const unapproved=()=>v.page==='letter'&&!!v.letter.approval&&v.letter.editable&&rows().length>0&&!rows().some(r=>r.approve)
 function letterPage(){
  if(unread()&&!v.problem)return bar(v.letter.title)+'<main class="bare">'+say`正在读取…`+'</main>'
- return bar(ours(v.letter)?say`反馈`:v.letter.title,v.doc?btn('view',say`原文`,'link'):undefined)+'<main'+(v.letter.editable?' class="room"':'')+'>'+rows().map(answered).join('')+(!rows().length&&v.letter.silent?'<p class="zero sub">'+say`没有意见`+'</p>':'')+(v.letter.approval&&rows().length&&!rows().some(r=>r.approve)?'<p class="sub">'+say`没有点批准：${esc(v.letter.approval)}`+'</p>':'')+
+ return bar(ours(v.letter)?say`反馈`:v.letter.title,v.doc?btn('view',say`原文`,'link'):undefined)+'<main'+(v.letter.editable?' class="room"':'')+'>'+(v.letter.asked?'<p class="sub of">'+quoted(v.letter.asked)+'</p>':'')+rows().map(answered).join('')+(!rows().length&&v.letter.silent?'<p class="zero sub">'+say`没有意见`+'</p>':'')+
   (v.letter.editable&&!(v.letter.gone&&v.letter.kind==='answers')?editor('add',v.pad.note,say`补充一句`,say`添加`):'')+'</main>'+warning()+(v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+
-  (v.again?footer('<span id="subject" role="alert">'+resend(v.letter.asker)+'</span>'+btn('keep',say`取消`,'secondary')+primary('overwrite',say`覆盖并重发`)):v.letter.final?footer(btn('share',icon('export')+say`分享`,'secondary')):'')          // gone: all of it was taken back before anybody was told, and the task waits again: questions are answered first, about a report they can write on
+  (v.again?footer('<span id="subject" role="alert">'+resend(v.letter.asker)+'</span>'+btn('keep',say`取消`,'secondary')+primary('overwrite',say`覆盖并重发`)):unapproved()?footer('<span id="subject">'+esc(v.letter.approval)+'</span>'+btn('approve',say`批准`,'primary','','subject')):v.letter.final?footer(btn('share',icon('export')+say`分享`,'secondary')):'')          // gone: all of it was taken back before anybody was told, and the task waits again: questions are answered first, about a report they can write on
 }
 function render(){
  clearTimeout(pollTimer);kept.now()
@@ -3236,6 +3241,10 @@ app.onclick=async e=>{
  // The next report opens by itself under the same finger. A second click meant for the last one approves nothing.
  case 'approve':{
   if(hasty(tap,e))return
+  if(v.page==='letter'){
+   const state=v.pad,approve=v.letter.approval
+   return changeSent({tap:{approve}},()=>{turned(state);state.rows=[...state.rows.filter(r=>r.id!=='tap'),{id:'tap',text:say`批准：${approve}`,approve:true}]})
+  }
   const d=v.doc
   if(!papers.get(d.id)?.ready)return half(d)            // nobody approves what they saw half of
   const undo=requestId(),had=getPad(drafts,d.id).note.trim()          // speech is used up: the field stands beside the button

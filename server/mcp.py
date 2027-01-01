@@ -203,10 +203,17 @@ def waiting(who, i, words, waits=None):
     waits: the program that the agent begins itself. Then its command stands in the words, with the end of that address, and with ours, by which the program knows whether it is asked for the service it belongs to."""
     at = f"{i}/" + ticket("waiting", who, i, 30 * 86400)
     return {**text(words + (BEGIN % (accounts.address(), f"{waits} {at} {accounts.address()}") if waits else "")), "_meta": {"musagetes/waiting": f"{accounts.address()}/waiting/{at}"}}
+GRACE, GIVEN, DONE = 30, {}, float("inf")          # what was sent from where a hook waits beside the session, and when; DONE once its program came, or the agent was told. In this process: after a start nothing is said about what was sent before
+ALONE = """ No hook of Codex waits for it, so the answer will not wake this session. Codex leaves out the hooks of Musagetes until the person has trusted them, and a session that was open before does not take them up. Tell the person so in one line, once: trust them with /hooks in the terminal, or in the app under Settings, Hooks, and then open this session again after a restart of Codex. Call wait_for_answer once more there, with the same id, and the same `after` if you gave one: that begins the waiting. Until then they write a word here when they have answered. Do not change the trust yourself."""
+def alone(i):
+    """Whether nothing came for it in the time any program would need. Said once for each thing: when they have trusted the hook, the program begins only after the next reply."""
+    if time.monotonic() - GIVEN.get(i, DONE) <= GRACE: return False
+    GIVEN[i] = DONE; return True
 def waits(i, ticket):
     """The one line it gets. How long it waits is said here, so that it can be changed without touching a computer."""
     v = bearer("waiting", ticket)
     if not v or v[1] != i: return "over"
+    if i in GIVEN: GIVEN[i] = DONE
     if not accounts.often("waiting " + v[0].device): return "wait 30"
     if i.startswith(ANY + "."):
         try: s, _, had = store.hear(v[0], i.partition(".")[2], False)
@@ -274,14 +281,17 @@ def task(who, i, done=lambda f: f()):
     t = {"taskId": i, "createdAt": stamp(at.timestamp()), "lastUpdatedAt": stamp(time.time()), "ttlMs": 30 * 86400000, "pollIntervalMs": 5000}
     if not l: return {**t, "status": "working", "statusMessage": "in their inbox"}
     done(arrived); return {**t, "status": "completed", "result": {"resultType": "complete", **text(says)}}
-def tool(who, p, session, tasks, hold, done, waits=None, rings=None):
-    """The result of one call; hold(look, first): keeps the call open until look() gives something. waits: as in `waiting`. rings: as in `guide`."""
+def tool(who, p, session, tasks, hold, done, waits=None, rings=None, hook=False):
+    """The result of one call; hold(look, first): keeps the call open until look() gives something. waits: as in `waiting`. rings: as in `guide`. hook: `beside` in clients.toml."""
     a = p.get("arguments") or {}
     if not isinstance(a, dict): raise Off("arguments: an object")
     if any(t["name"] == p.get("name") for t in TOOLS): capabilities.went("tool " + p["name"])
     if p.get("name") in ("ask_person", "send_report"):
         i, comes = sent(who, {**a, "tool": p["name"]}, session)
         if not comes: return text(f"It is among their finished things, id {i}.")
+        if hook and not tasks:
+            for k in list(GIVEN)[:-10000]: GIVEN.pop(k, None)
+            GIVEN.setdefault(i, time.monotonic())                                 # sent once more with the same request_id it is the same thing
         return {**task(who, i, done), "resultType": "task"} if tasks else waiting(who, i, later(i, bool(waits)), waits)
     if p.get("name") == "guide": return text(form() if a.get("about") == "report" else first(who) + guide(a.get("card"), waits, rings))
     if p.get("name") == "upload_page": return text(json.dumps(upload(who), indent=1))
@@ -314,7 +324,7 @@ def tool(who, p, session, tasks, hold, done, waits=None, rings=None):
             r = hold(lambda: store.awaited(who, i, after)); says, arrived = letter(who, r[0], r[1], i) if r[1] else (None, None)
         except store.Removed: done(lambda: store.heard(who, i)); return text(rules.REMOVED["en"])
         except KeyError: raise Off("nothing with this id was sent by this connection")
-        if not r[1]: return waiting(who, f"{i}.{after}" if after else i, "No answer yet. It stays in their inbox: go on with other work, or end your turn and ask again later.", waits)
+        if not r[1]: return waiting(who, f"{i}.{after}" if after else i, "No answer yet. It stays in their inbox: go on with other work, or end your turn and ask again later." + (ALONE if alone(i) else ""), waits)
         done(arrived); return text(says)
     raise No(200, -32602, "no such tool")
 def answer(who, q, head, hold, done):
@@ -333,7 +343,7 @@ def answer(who, q, head, hold, done):
     if m == "tools/list": return {**whole, **keep, "tools": tools(clients.of(head.get("User-Agent")))}
     if m == "tools/call":
         c = clients.of(head.get("User-Agent")); tasks = bool(v) and c["tasks"] and TASKS in (((meta.get(META + "clientCapabilities") or {}).get("extensions")) or {})
-        try: r = tool(who, p, None if v else head.get("Mcp-Session-Id"), tasks, hold, done, c.get("waits"), c.get("rings")); return {**whole, **r, **({"content": [*r["content"], *text(w)["content"]]} if "content" in r and p.get("name") != "wait_for_answer" and (w := left(who) + (silent(who) if c.get("rings") and p.get("name") != "wake_me" else "")) else {})}
+        try: r = tool(who, p, None if v else head.get("Mcp-Session-Id"), tasks, hold, done, c.get("waits"), c.get("rings"), c.get("beside")); return {**whole, **r, **({"content": [*r["content"], *text(w)["content"]]} if "content" in r and p.get("name") != "wait_for_answer" and (w := left(who) + (silent(who) if c.get("rings") and p.get("name") != "wake_me" else "")) else {})}
         except Off as e: return {**whole, **text(str(e), True)}
         except store.TooMuch as e: return {**whole, **text(str(e), True)}
         except store.Spent: return {**whole, **text("Their inbox takes nothing more for now: the limit of this service is reached. Tell them so in the session, and ask there.", True)}

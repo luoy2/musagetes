@@ -106,7 +106,7 @@ def go(branch, what):
         """Whether the service is no longer where it was at the beginning, here or gone. The checks take minutes."""
         try: return elsewhere() != gone or known() == bool(gone)
         except (SystemExit, OSError, ValueError): return True                     # what cannot be told is not as it was
-    def back(): return "" if not built or packages(m, m) else "但原来的依赖没装回去：照 main 的 requirements.lock 手动装好，在那以前别重启服务。"
+    def back(): return "" if not built or packages(m, m) else "但原来的依赖没装回去：照 main 的 server/requirements.lock 手动装好，在那以前别重启服务。"
     if moved(): stop(why)
     if steps and not gone and not saved(m, w): stop("数据库要升级，但备份没成。照 README 的 Settings 设好 `backup`，再来一次。")
     if (built := held(m, old, *LOCK) != held(m, new, *LOCK)) and not packages(m, w): stop("新的依赖没装上，什么都没动。" + back())

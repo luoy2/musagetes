@@ -206,7 +206,7 @@ class Hosted(unittest.TestCase):
             self.assertFalse(day.done()); self.a.api(f"save/{i}/a", {"choice": "明天"}); due(); self.assertIn("明天", day.result(20))
     def test_the_table_of_programs_is_what_counts(self):
         """Every line of clients.toml is one that is read, and what stands there is what a program gets."""
-        self.assertEqual(clients.ANY, {"tasks": True, "hold": 45, "rings": "https://api2.cursor.sh/automations/webhook/"}); [self.assertEqual((set(c) - {"hold", "waits"}, type(c["known_by"]), type(c["tasks"]), type(c.get("hold", 1)), type(c.get("waits", ""))), ({"known_by", "tasks"}, str, bool, int, str), n) for n, c in clients.ALL.items()]
+        self.assertEqual(clients.ANY, {"tasks": True, "hold": 45, "rings": "https://api2.cursor.sh/automations/webhook/"}); [self.assertEqual((set(c) - {"hold", "waits", "beside"}, type(c["known_by"]), type(c["tasks"]), type(c.get("hold", 1)), type(c.get("waits", ""))), ({"known_by", "tasks"}, str, bool, int, str), n) for n, c in clients.ALL.items()]
         self.assertEqual({n: c["tasks"] for n, c in clients.ALL.items()}, {"claude": True, "codex": True, "copilot": False}); by = [c["known_by"] for c in clients.ALL.values()]; self.assertEqual([(a, b) for a in by for b in by if a is not b and a.startswith(b)], []); self.assertEqual({n: c.get("hold") for n, c in clients.ALL.items()}, {"claude": 86400, "codex": None, "copilot": None})
         self.assertIs(clients.of(None), clients.ANY); self.assertIs(clients.of("Mozilla/5.0 claude-code/2"), clients.ANY); g = Agent(self.a); us = "copilot-cli/1.0.129"
         ask_ = lambda: g.say("tools/call", {"name": "ask_person", "arguments": {"title": "x", "questions": [{"id": "a", "text": "哪天？", "options": [{"label": "今天"}, {"label": "明天"}]}]}}, User_Agent=us)["result"]; r = ask_(); self.assertEqual(r["resultType"], "complete"); self.assertIn("It is in their inbox", words(r)); self.assertIn("musagetes/waiting", r["_meta"])
@@ -227,6 +227,23 @@ class Hosted(unittest.TestCase):
             who = "copilot-cli/1.0.129"; r = call(who, "ask_person", title="x", questions=q); i = re.search("id ([0-9a-f]{32})", words(r))[1]; self.assertEqual(command(r, i), f"It is in their inbox, id {i}. Their answer comes back as a letter.")
             self.assertEqual(command(call(who, "wait_for_answer", id=i), i), "No answer yet. It stays in their inbox: go on with other work, or end your turn and ask again later."); self.assertEqual(command(call(who, "wait_for_answer", id="anything"), "anything."), nothing)
         r = call(who, "send_report", title="x", html="<p>x</p>"); command(r, re.search("id ([0-9a-f]{32})", words(r))[1]); self.assertNotIn(waits, words(call(who, "send_report", title="x", html="<p>x</p>", final=True))); t = words(call(who, "guide")).splitlines(); mine = [l for l in t if waits in l]; self.assertEqual((len(mine), "\n".join(l for l in t if l not in mine)), (1, mcp.guide(None).rstrip("\n"))); self.assertNotIn("{{", "\n".join(t))
+    def test_a_session_that_nothing_will_wake_is_told_so(self):
+        """Codex leaves out a hook that nobody trusted, and says so to nobody. The program of the hook asks here as soon as something is sent, so whoever waits for an answer hears it when nothing came: once, and only in Codex."""
+        g = Agent(self.a); us = "codex-mcp-client/0.180.0"; q = [{"id": "a", "text": "哪天？", "options": [{"label": "今天"}, {"label": "明天"}]}]; self.assertEqual([n for n, c in clients.ALL.items() if c.get("beside")], ["codex"])
+        def call(name, who=us, **a): return g.say("tools/call", {"name": name, "arguments": a}, False, User_Agent=who)["result"]
+        def sent(who=us, **a): r = call("ask_person", who, title="x", questions=q, **a); return re.search("id ([0-9a-f]{32})", words(r))[1], r["_meta"]["musagetes/waiting"][len(A):]
+        told = lambda i, who=us, **a: "will not wake this session" in words(call("wait_for_answer", who, id=i, **a))
+        with mock.patch.object(mcp, "HOLD", 1):
+            early, _ = sent(); self.assertFalse(told(early))                                 # the program may still be on its way
+            with mock.patch.object(mcp, "GRACE", 0):
+                i, _ = sent(); w = words(call("wait_for_answer", id=i)); self.assertTrue(w.startswith("No answer yet. ")); [self.assertIn(x, w) for x in ("/hooks", "Settings, Hooks", "Do not change the trust yourself")]; self.assertFalse(told(i))
+                i, p = sent(); self.assertTrue(ask("GET", p)[1].decode().startswith("wait ")); self.assertFalse(told(i))          # it came
+                for came in (True, False):                                                     # sent once more it is the same thing
+                    i, p = sent(request_id=f"r{came}"); ask("GET", p) if came else self.assertTrue(told(i)); self.assertEqual(sent(request_id=f"r{came}")[0], i); self.assertFalse(told(i))
+                i, _ = sent(); self.a.api(f"save/{i}/a", {"choice": "明天"}); due(); l = letter(call("wait_for_answer", id=i)); w = words(call("wait_for_answer", id=i, after=l["id"])); self.assertIn("the same `after`", w)
+                i, p = sent(); ask("GET", p.rpartition("/")[0] + "/" + accounts.signed("waiting", ["x", "y", i], 60)); self.assertTrue(told(i))          # a key of somebody else is no program of ours
+                for who in ("claude-code/2.1.358 (cli)", "somebody/1", "copilot-cli/1.0.129"): i, _ = sent(who); self.assertFalse(told(i, who), who)
+                i, _ = sent(); mcp.GIVEN.clear(); self.assertFalse(told(i))                    # the service began anew meanwhile
     def test_a_program_beside_the_session_hears_only_that_an_answer_is_there(self):
         g = Agent(self.a); q = lambda **kw: g.ask(False, **kw); place = lambda r: r["_meta"]["musagetes/waiting"][len(A):]; look = lambda p: (lambda r, b: (r.status, b.decode()))(*ask("GET", p)); quiet = lambda: sql("update message set at = at - interval '5 s', told_at = told_at - interval '5 s' where todo_id = %s", i)
         r = q(); i = re.search(r"id ([0-9a-f]{32})", words(r))[1]; p = place(r); self.assertTrue(p.startswith(f"/waiting/{i}/")); self.assertEqual(look(p), (200, "wait 5")); self.assertNotIn("_meta", g.ask()); self.assertNotIn("_meta", g.tool("send_report", False, title="成品", html="<p>x</p>", final=True))
@@ -270,6 +287,8 @@ class Hosted(unittest.TestCase):
         again = wait(h, after=got["id"]); self.assertEqual(again["status"], "working"); self.assertNotEqual(again["taskId"], first); self.assertEqual(wait(h, after=got["id"])["taskId"], again["taskId"])                                       # asked for twice it is one wait
         self.assertTrue(g.tool("send_report", title="答", html="<p>x</p>", answers="nothing")["isError"]); r = g.tool("send_report", title="构建慢在哪", html="<p>缓存没了</p>", answers=m["id"])["taskId"]; self.assertEqual(said(), [])
         self.assertEqual([(d["id"], d["asked"]) for d in self.a.api("home")["documents" if "documents" in self.a.api("home") else "docs"]], [(r, "为什么今天构建这么慢？")])
+        past = lambda w="", p=self.a: [(e["title"], e.get("asked")) for e in p.api("archive?words=" + urllib.parse.quote(w))["entries"]]; self.a.api("verdict/" + r, {"verdict": "none", "log": {}}); it = [("构建慢在哪", "为什么今天构建这么慢？")]          # put away it is found by what they had said, alone and with a word of the page, and every way to the list brings it
+        self.assertEqual([past(), past("为什么"), past("这么慢 缓存"), past("为什么 别的"), past("为什么", self.b)], [it, it, it, [], []]); self.assertEqual([(e["title"], e.get("asked")) for e in self.a.api("home")["done"]["entries"]], it)
         z = zipfile.ZipFile(io.BytesIO(b"".join(export.pack(self.a.who)))); self.assertIn("为什么今天构建这么慢？", "".join(z.read(f).decode() for f in z.namelist() if f.endswith((".json", ".html"))))
     def test_what_they_say_is_taken_back(self):
         said = lambda: self.a.api("home")["said"]; g, h = Agent(self.a), Agent(self.a); wait = lambda n, **kw: n.tool("wait_for_answer", id="anything", **kw); a = wait(g)["taskId"]; b = wait(h)["taskId"]

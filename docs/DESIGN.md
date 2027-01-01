@@ -18,7 +18,7 @@ Black, white and grey.
   conversations, back to the first one. Each has a tag, 问卷 or Artifact; only what whoever runs the service tells everybody has another, Musagetes, which no agent can give, and neither of the two filters shows it. Opened, it has that name at the top and no buttons below. One field searches titles and words, the two
   tags filter, both for the whole list. A search that finds nothing says so and leads back.
 - **The square turns into a field.** Its sign flies to the left of it, and the field stands in the place of the search until something was sent or they press elsewhere while it is empty. Typed or spoken, the words stay in it until 「发送」, which is there only
-  when there are words. The search only searches: the two filters come with the search field and go with it. What was said stands first in the list, in quotes, with who has it and for how long, and dots while somebody is at it; its report takes that place and has the sentence below its title, and above the report when it is open. What went wrong with it stands at the field, not over the page.
+  when there are words. The search only searches: the two filters come with the search field and go with it. What was said stands first in the list, in quotes, with who has it and for how long, and dots while somebody is at it; its report takes that place and has the sentence below its title, and above the report when it is open, also above what they answered once it is put away. It is found by that sentence too. What went wrong with it stands at the field, not over the page.
 - **What agents wrote to each other never looks like the person's words**: grey, light, no quotes, by the name of what each is at. It stands below the sentence when that is opened, and above the report when the sentence there is tapped. Nothing says beforehand that there is any. The switch of each computer lies in its row on the page of the account.
 - **Numbers are one row, all of one size**, and scroll sideways; beside a list that stays, two rows. A new value changes in its place and moves nothing. After an hour a value turns grey and says how old it is. A tap opens one line: its project, when it came, and the trash.
   They stand above the list, except while it is searched, also on a wide window where nothing waits: opening something moves neither them nor the list.
@@ -27,7 +27,7 @@ Black, white and grey.
 - **From 1100 pixels on, and on an open iPhone Duo held wide, the list stays at the left** and what is open stands at the right. The first
   task is already open there and the next one follows after sending, so nothing has to be started. Below
   1100 pixels, one screen at a time.
-- **A question's title is its first sentence.** The background stands under it, smaller. Lists show the title only.
+- **A question's title is its first sentence.** The background stands under it, smaller. Lists show the title only; under the title of a questionnaire of several questions that is done, one grey line has what each of them asked, cut where the row ends.
 - **Icons are Phosphor**, regular, and filled when selected (MIT, licence in `app.html`). None are drawn by hand.
 - **Text entry is one control everywhere**: a field with the red button in it. It opens with the cursor; only the red button records. Words appear while they are spoken; typing takes over at once and the late dictation is dropped.
   While they speak their voice stands under the words as a wave: bars that keep their place and rise with how loud it is, from the middle to both ends. The row is there

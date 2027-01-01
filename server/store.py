@@ -312,7 +312,7 @@ UNREAD = "from message x where x.todo_id = t.id and x.by = 'person' and x.read_a
 KNEW = "coalesce(least({0}.told_at, {0}.handed_at, {0}.read_at), {0}.at)"          # when the agent knew of a letter: it was told, or had fetched it before
 STOOD = f"""exists (select from message a where a.todo_id = m.todo_id and a.by = 'person' and a.id <> m.id and a.body @> '{{"rows": [{{"kind": "approve"}}]}}' and {KNEW.format("a")} <= {KNEW.format("m")} + interval '1 s'
   and (a.aside_at is null or a.aside_at > {KNEW.format("m")}) and not exists (select from message b where b.id = a.replaced_by and {KNEW.format("b")} <= {KNEW.format("m")}))"""          # when the agent knew of the letter m, another one gave it the approval; two that are fetched together are written down one after the other. What was taken back before that never was one
-DONE = f"""select x.*, d.final, d.approve, d.approve is not null and not x.latest and exists (select from message m where m.id = x.id and {STOOD}) as stood, (select jsonb_build_object('name', s.name, 'id', s.id, 'folder', s.folder, 'client', split_part(s.host, ':', 1), 'program', (select c.name from credential c where c.id = s.computer_id)) from session s where s.person_id = d.person_id and s.id = d.session) as asker from (
+DONE = f"""select x.*, d.final, d.approve, (select z.text from sentence z where z.todo_id = x.todo_id limit 1) as answers, d.approve is not null and not x.latest and exists (select from message m where m.id = x.id and {STOOD}) as stood, (select jsonb_build_object('name', s.name, 'id', s.id, 'folder', s.folder, 'client', split_part(s.host, ':', 1), 'program', (select c.name from credential c where c.id = s.computer_id)) from session s where s.person_id = d.person_id and s.id = d.session) as asker from (
     select m.id, m.title, coalesce((select a.at from act a where a.person_id = m.person_id and case when t.kind = 'questions' or t.leaves_at is not null and t.letter_id = m.id then a.seq = t.page else a.seq = m.act and m.told_at is not null end), m.at) as at,
       m.todo_id, m.body, case when m.read_at is not null or m.aside_at is null then (m.read_at is not null or m.replaced_by is not null) and not (coalesce(t.kind = 'questions' or t.letter_id = m.id, false) and (t.leaves_at is not null or exists (select {UNREAD}))) end as picked, t.kind, t.page, {STAGE} as at_work, t.kind = 'questions' or t.letter_id = m.id as latest, false as unread,
       case when t.kind is distinct from 'feedback' then coalesce(t.kind = 'questions', m.body @? '$.rows[*].question') end as asked, case when t.kind = 'questions' or t.letter_id = m.id then coalesce(t.leaves_at, (select max(coalesce(x.told_at, x.at)) {UNREAD}), m.told_at, m.at) else coalesce(m.told_at, m.at) end as tells from message m left join todo t on t.id = m.todo_id
@@ -326,7 +326,7 @@ DONE = f"""select x.*, d.final, d.approve, d.approve is not null and not x.lates
       false, t.kind, t.page, null, true, false, t.kind = 'questions', t.leaves_at from todo t where {HELD}
     union all select n.id, n.title->>%(tongue)s, a.opened_at, n.id, jsonb_build_object('rows', jsonb_build_array(jsonb_build_object('text', n.words))), null, 'product', null, null, false, false, null, n.at from announcement n join announced a on a.announcement_id = n.id where a.opened_at is not null) x left join todo d on d.id = x.todo_id
   where (%(at)s::timestamptz is null or (x.at, x.id) < (%(at)s::timestamptz, %(id)s)) and (%(asked)s::boolean is null or x.asked = %(asked)s) and (%(todo)s::text is null or x.todo_id = %(todo)s)
-    and (%(words)s::text[] is null or (select bool_and(position(lower(w {ANY}) in s.all) > 0) from unnest(%(words)s::text[]) w, lateral (select lower(concat_ws(' ', x.title, d.words,
+    and (%(words)s::text[] is null or (select bool_and(position(lower(w {ANY}) in s.all) > 0) from unnest(%(words)s::text[]) w, lateral (select lower(concat_ws(' ', x.title, d.words, (select string_agg(z.text, ' ') from sentence z where z.todo_id = x.todo_id),
       (select string_agg(v #>> '{{}}', ' ') from jsonb_array_elements(x.body->'rows') r, jsonb_path_query(r, {SAID}) v), (select string_agg(v #>> '{{}}', ' ') from item i, jsonb_path_query(i.stands, {SAID}) v where i.todo_id = x.todo_id and x.latest)) {ANY}) as all) s))
   order by x.at desc, x.id desc limit %(n)s"""
 PAGE = 40
@@ -353,8 +353,8 @@ def done(c, words=None, tag=None, before=None, todo=None):
     def stood(l, rs):
         """The approval holds, and another letter has it: then this one leaves nothing open."""
         return l["stood"] or l["latest"] and any((i["stands"] or {}).get("kind") == "approve" for k, i in items.get(l["todo_id"], {}).items() if k not in {x["id"] for x in rs})
-    return {"entries": [{"id": l["id"], "title": l["title"], "at": when(l["at"]), "added": when(l["tells"] or l["at"]), "kind": "product", "unread": l["unread"], "page": l["page"], **({"notice": True} if l["final"] is None else {})} if l["kind"] == "product" else
-                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "feedback" if l["kind"] == "feedback" else "review", "rows": (rs := rows(l)), "silent": silent(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": (a := l["asker"] or {}).get("name") or a.get("id"), "asker": asker(a), "final": bool(l["final"]), **({"approval": l["approve"]} if l["approve"] and not asked(l) and not l["at_work"] and not stood(l, rs) else {})} for l in ls],
+    return {"entries": [{"id": l["id"], "title": l["title"], "at": when(l["at"]), "added": when(l["tells"] or l["at"]), "kind": "product", "unread": l["unread"], "page": l["page"], **({"notice": True} if l["final"] is None else {}), **({"asked": l["answers"]} if l["answers"] else {})} if l["kind"] == "product" else
+                {"id": l["id"], "title": l["title"], "at": when(l["at"]), "todo": l["todo_id"], "kind": "answers" if asked(l) else "feedback" if l["kind"] == "feedback" else "review", "rows": (rs := rows(l)), "silent": silent(l), "picked": l["picked"], "left": when(l["tells"]), "editable": bool(l["latest"] and not l["at_work"]), "page": l["page"], "session": (a := l["asker"] or {}).get("name") or a.get("id"), "asker": asker(a), "final": bool(l["final"]), **({"approval": l["approve"]} if l["approve"] and not asked(l) and not l["at_work"] and not stood(l, rs) else {}), **({"asked": l["answers"]} if l["answers"] else {})} for l in ls],
             "next": f"{ls[-1]['at'].isoformat()}~{ls[-1]['id']}" if more else None}
 class Words(HTMLParser):
     """What a person can read in a page. Words that only look different go on without a space, as they are read: 不<b>上</b>线."""
@@ -378,12 +378,18 @@ def archive(who, words="", tag=None, before=None, todo=None):
     with tx(who) as c:
         found = c.execute(f"select id from todo t where kind = 'report' and stage <> 'done' and (select bool_and(position(lower(w {ANY}) in lower(concat_ws(' ', t.title, t.words) {ANY})) > 0) from unnest(%s::text[]) w)", (ws,)).fetchall()
         return {**done(c, ws, tag, before, todo), "waiting": [t["id"] for t in found]}
+def one_moment(who, look):
+    """What is read in several steps, as it stood at one moment: what is sent meanwhile is in none of them."""
+    for tries in (2, 1, 0):
+        try:
+            with tx(who, "begin isolation level repeatable read") as c: return look(c)
+        except Down as e:
+            if not tries or getattr(e.__cause__, "sqlstate", None) != "40001": raise          # something became due just then
 def home(who):
-    with tx(who) as c:
-        takes = bool(feedback_to(c)); ts = c.execute(f"select t.*, {STAGE} as at_work, {HELD} as held, (select jsonb_agg(i.said order by i.n) {OPEN}) as open, (select count(*) {ROWS}) as rows from todo t where t.stage <> 'done' order by t.added_at desc, t.id").fetchall(); past = done(c); ours = c.execute("select id, title->>%s as title, at as added_at, null as page from unopened order by at desc", (tongue(),)).fetchall(); ns = numbers(c); said = open_sentences(c); asked = answered_by(c, [t["id"] for t in ts] + [e.get("todo") or e["id"] for e in past["entries"]])
+    def look(c):
+        takes = bool(feedback_to(c)); ts = c.execute(f"select t.*, {STAGE} as at_work, {HELD} as held, (select jsonb_agg(i.said order by i.n) {OPEN}) as open, (select count(*) {ROWS}) as rows from todo t where t.stage <> 'done' order by t.added_at desc, t.id").fetchall(); past = done(c); ours = c.execute("select id, title->>%s as title, at as added_at, null as page from unopened order by at desc", (tongue(),)).fetchall(); ns = numbers(c); said = open_sentences(c); asked = answered_by(c, [t["id"] for t in ts]); return takes, ts, past, ours, ns, said, asked
+    takes, ts, past, ours, ns, said, asked = one_moment(who, look)
     head = lambda t: {"id": t["id"], "title": t["title"], "added": when(t["added_at"]), "page": t["page"], **({"asked": asked[t["id"]]} if t["id"] in asked else {})}
-    for e in past["entries"]:
-        if (i := e.get("todo") or e["id"]) in asked: e["asked"] = asked[i]
     surveys = [{**head(t), "questions": [{**{k: q.get(k) for k in ("id", "text", "why", "recommended")}, "options": q.get("options") or [], "saved": None} for q in t["open"]]} for t in ts if t["open"]]
     docs = [{**head(t), "approve": t["approve"], "stage": t["at_work"], "silent": t["silent"], "count": t["rows"] if t["at_work"] else 0, **({"kind": "feedback"} if t["kind"] == "feedback" else {})}
             for t in ts if t["kind"] == "report" and not t["held"] and (t["at_work"] or not t["final"]) or t["kind"] == "feedback" and t["at_work"]]          # feedback in which nothing was said, or that was thrown away, asks for nothing
@@ -497,11 +503,7 @@ def clear_listeners():
 def belongings(who):
     """What is theirs, for them to take along (export.py). What they deleted is in none of it: the words are those that the app shows and those that went out, and sound that may still have something of it is not `whole`."""
     with tx(who): pass                                                          # what is due leaves first: the look below only reads
-    for tries in (2, 1, 0):
-        try:
-            with tx(who, "begin isolation level repeatable read") as c: return taken_along(c)
-        except Down as e:
-            if not tries or getattr(e.__cause__, "sqlstate", None) != "40001": raise          # something became due just then
+    return one_moment(who, lambda c: taken_along(c))
 def taken_along(c):
     """All of it as it was at one moment. Rows that were not sent yet are there whatever becomes of the review: while they talk on, and when that failed."""
     answers, checking, page = [], {}, done(c)
@@ -597,6 +599,7 @@ def draft(who, t, watched=True):
 def held(who, t):
     """With the person's lock, so that what is read here still holds when the database decides."""
     with tx(who) as c: do(c, "hold_me"); d = look_up(c, t); yield c, d, {i["id"]: i for i in c.execute("select * from item where todo_id = %s order by n", (t,))}
+def approved(d): return {"kind": "approve", "target": d["approve"], "summary": "批准：" + d["approve"], "block": {"text": d["approve"]}}
 def stands(i, edit): r = rules.settled(rules.corrected(whole(i), {i["id"]: edit})); return r and bare(r)
 def edited(i, change): w = {"edits": {i["id"]: dict(i.get("edit") or {})}}; rules.keep(w, {i["id"]: change}); return w["edits"][i["id"]]
 def keep_answer(who, t, qid, a, request=None, page=None):
@@ -613,8 +616,7 @@ def tap(who, t, what, log, request=None, page=None):
         if d["done"]:
             if ((items.get("tap") or {}).get("stands") or {}).get("kind") == what: return     # a retry after a lost reply
             raise Changed                                                       # another device was first: they have to see that this one does not count
-        row = {"kind": "none"} if what == "none" else {"kind": "approve", "target": d["approve"], "summary": "批准：" + d["approve"], "block": {"text": d["approve"]}}
-        do(c, "set_rows", t, J({"tap": row}), request, page, J({"tap": {"attention": rules.attention(log, [])}}))
+        do(c, "set_rows", t, J({"tap": {"kind": "none"} if what == "none" else approved(d)}), request, page, J({"tap": {"attention": rules.attention(log, [])}}))
 def undo(who, t, request=None, of=None):
     """Takes back the verdict, or the one change that the request `of` made."""
     with tx(who) as c: do(c, "undo_set", t, of, request) if of else do(c, "take_back", t, ["tap"], request)
@@ -626,7 +628,7 @@ def told_from(c, t, ids):
     return one(c, """select coalesce(min(case when i.stands is distinct from i.sent then coalesce(t.leaves_at, '-infinity') when i.sent is null then 'infinity' else
         coalesce((select x.told_at from message x where x.id = i.letter_id and x.read_at is null and x.handed_at is null), '-infinity') end), 'infinity')::text as at from todo t join item i on i.todo_id = t.id where t.id = %s and i.id = any (%s)""", t, list(ids))["at"]
 def change(who, t, changes, request=None, page=None, untold=False):
-    """The person changes what was sent, or waits to be: {row id: new words, an answer as the phone gives it, null to take it back, or false to leave it as it was sent}. undo() with the same request puts it back. Answers when it leaves, None when nothing waits: only the database knows the minute and its limit.
+    """The person changes what was sent, or waits to be: {row id: new words, an answer as the phone gives it, null to take it back, or false to leave it as it was sent; tap: {approve: the act} where they had not approved}. undo() with the same request puts it back. Answers when it leaves, None when nothing waits: only the database knows the minute and its limit.
     untold: the page has asked nothing, because it takes what it changes for not told. When that is wrong nothing is changed, and it asks."""
     with held(who, t) as (c, d, items):
         leaves = lambda: when(waits(c, t))
@@ -641,6 +643,12 @@ def change(who, t, changes, request=None, page=None, untold=False):
         for k, v in changes.items():
             i = items.get(k); at = None
             moved = False
+            if k == "tap" and isinstance(v, dict) and "approve" in v:              # after what they had sent, over the words that the button said
+                if not d["letter"] and not d["held"]: raise KeyError(t)                # nothing was sent: that is the button below the report
+                rules.allowed(d, "approve")
+                if v["approve"] != d["approve"]: raise ValueError("no such verdict")
+                if "approve" in (kinds := {x["stands"]["kind"] for x in items.values() if x["stands"]}) or not kinds - {"none"}: raise Changed          # another device was first, or took back what they had said: there the button does not stand
+                rows[k] = approved(d); continue
             if isinstance(v, dict) and (i and i["source"] != "question" or k.startswith("note-")):
                 at = rules.part(v.get("at")); moved = "text" not in v                 # what they said is about another passage: its words stay
                 if moved and not (at and i and i["stands"] and i["source"] != "tap" and i["stands"].get("kind") != "approve" and d["type"] == "report"): raise Changed

@@ -2,6 +2,7 @@
 #   known_by  how its User-Agent begins
 #   tasks     whether a question may come back to it as a task. That happens only in a request that says it knows tasks
 #   waits     the program on its computer that waits for the answer, where the agent itself has to begin it: its command then stands in the reply to every call that leaves something open
+#   beside    a hook on its computer waits beside the session for the answer. Where nothing has asked for it, the reply says that nobody will wake this session, and what the person can do
 #   rings     how the address begins at which a request wakes it, where nothing else does. It gives us that address itself, with `wake_me`: only a client with this line has that tool
 #   hold      for how many seconds `wait_for_answer` keeps a call open that shows progress. Without this line, and for a call that shows none, as long as for `any`
 # What stands beside a value was seen with that version. A program that is not here is served as `any`.
@@ -19,6 +20,7 @@ hold = 86400                   # puts the call into the background by itself
 [codex]
 known_by = "codex-mcp-client/" # 0.180.0
 tasks = true                   # does not say that it knows them: the hook in connect/codex waits beside the session
+beside = true                  # it runs a hook of a plugin only after the person has trusted it, and tells nobody that it left one out
 
 [copilot]
 known_by = "copilot-cli/"      # 1.0.129

@@ -29,7 +29,7 @@ Broken off, it goes on from there when you run it again. A password or key that 
 
 A line that you write into `.env` yourself is `NAME=value`, without quotes, spaces or a note behind it; Docker and `./start` could read anything else in two ways, so it stops at one. With a speech key goes `SPEECH_VENDOR=openai`, `grok`, `gemini` or `doubao`.
 
-Run it again and it updates: `git pull`, a new image, a start. No password changes and nothing is deleted. `./start https://…` changes the address.
+Run it again and it updates: `git pull`, a new image, a start. A copy from before 31 December 2026 cannot pull, because the repository began anew, and goes on with the old version. Run `git fetch && git reset --hard origin/main` in it once, which also undoes what you changed in our files, and then `./start`. No password changes and nothing is deleted. `./start https://…` changes the address.
 
 ### The same by hand
 
@@ -233,7 +233,7 @@ On a new computer put `seal.key` and `vapid.pem` back into `/state` first, owned
 
 ## Updating
 
-`./start` does it, or by hand:
+`./start` does it, or by hand (a copy from before 31 December 2026 needs the one step from the start of this page first):
 
     git pull && docker compose build --pull && docker compose pull postgres && docker compose up -d
 

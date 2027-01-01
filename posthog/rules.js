@@ -17,7 +17,7 @@ export const only = (names, clean = all => frames(all, path)) => e => {
 }
 
 // ---------- the app: how it looks and what moves in it, and nothing that anybody wrote, was sent or said ----------
-export const stars = s => typeof s === 'string' ? s.replace(/\S/g, '*') : ''
+export const stars = s => typeof s === 'string' ? s.replace(/[^ \t\r\n]/g, '*') : ''          // other kinds of space are typed, too
 export const front = u => { try { return new URL(u).origin + '/' } catch { return '' } }          // the number of a report stands in the path
 // Of an attribute only what gives the page its shape. Labels, titles, addresses and our own marks are emptied, and so is every one that nobody has thought of yet; rr_src, which the recorder makes of the address of a report, is one of them.
 const SHAPE = /^(type|role|rows|cols|hidden|disabled|open|dir|xmlns|preserveAspectRatio|rr_(width|height|left|top|position|transform|display|scrollLeft|scrollTop|open_mode))$/, SAYS = /^aria-(hidden|pressed|current|disabled|busy|expanded|selected|checked)$/

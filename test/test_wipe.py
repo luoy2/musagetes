@@ -116,6 +116,20 @@ class Wiped(Talking):
             if len(n) == 1: c.execute("do $$ begin raise exception 'x' using errcode = '40001'; end $$")
             return real(c)
         with mock.patch.object(store, "taken_along", clash): self.assertTrue(self.taken()); self.assertEqual(len(n), 2)
+    def test_the_list_is_from_one_moment(self):
+        """They send just as the list is read: the report still waits in it or is done, and never both. And when something falls due just then, it is looked at once more."""
+        s = self.talk(); self.wait(); self.put(s); real, ran = store.done, []
+        def done(*a, **kw):
+            if not ran: ran.append(1); t = threading.Thread(target=self.send); t.start(); t.join()
+            return real(*a, **kw)
+        there = lambda h: ([d["id"] for d in h["docs"]].count(self.tid), [e.get("todo") for e in h["done"]["entries"]].count(self.tid))
+        with mock.patch.object(store, "done", done): self.assertEqual(there(self.home()), (1, 0))
+        self.assertTrue(ran); self.assertEqual(there(self.home()), (0, 1)); n = []
+        def clash(c, *a, **kw):
+            n.append(1)
+            if len(n) == 1: c.execute("do $$ begin raise exception 'x' using errcode = '40001'; end $$")
+            return real(c, *a, **kw)
+        with mock.patch.object(store, "done", clash): self.assertEqual(there(self.home()), (0, 1)); self.assertEqual(len(n), 2)
     def test_all_of_it_thrown_away(self):
         s = self.talk(); self.wait(); self.put(s); f = self.rec(s, "file"); self.post("drop/" + self.tid); self.wipe(); self.assertEqual([everywhere(w) for w in ("老王", "费用太高", "周五之前")], [[], [], []]); store.sweep_files()
         self.assertFalse(store.files.path(f).exists()); self.assertTrue(self.rec(s, "sound_gone and file is null and looks = '{}'")); self.assertFalse(sql("select 1 from file where key = %s", f))

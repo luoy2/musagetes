@@ -148,7 +148,11 @@ def walk(d, some=None):
     with ThreadPoolExecutor(6) as p: bad = [(n, r.stderr) for n, r in p.map(one, all_) if r.returncode]
     for n, e in bad: print(e[-3000:], file=sys.stderr)
     return len(all_), [n for n, _ in bad]
-LATER = ()          # pairs as in MEANT: what a chain asks since then that only the service of now can do. Written here only after a look at what the page shows instead.
+# 2026-12-31: finished work is found by what they had said, and has it below it also after a search and in one kind alone. An older service says 没有找到, and the title stands there without it.
+LATER = (('find.fill("昨天 少了"); p.wait_for_timeout(1500); mine(); ', ''),
+         ('self.tap("clear"); mine(); p.wait_for_timeout(6000); mine();', 'self.tap("clear"); alone = lambda: expect(p.locator(".queue .row", has_text="两单都在")).to_have_count(1); alone();'),
+         ("p.wait_for_timeout(700); mine()", "p.wait_for_timeout(700); alone(); p.goto(self.url); mine()"))
+# Pairs as in MEANT: what a chain asks since then that only the service of now can do. Written here only after a look at what the page shows instead.
 UNDER = (('p[3] == "board"', tuple((b, a) for a, b in TAKEN) + (('"/api/talk/" not in r.url and self.wrong', '"/api/talk/" not in r.url and not re.search(r"404 .*/api/said/\\w+/board", f"{r.status} {r.url}") and self.wrong'),)),          # asked for lines, an older service says 404: the sentence stands there without any
          ('log(f"agent {n}: ', ((r''' self.until(lambda: re.search(r"agent (\w{6}): signed in\n(?s:.*)agent \1: tools/list 200\n", (self.home / "log").read_text()));''', ""),
           (''' beside = lambda: [x["text"] for x in g.tool("guide")["content"][1:]]; self.assertEqual(beside(), []); self.sql("update musagetes.message set at = at - interval '11 min', told_at = told_at - interval '11 min' where todo_id = '%s'" % t); self.assertIn(t, beside()[0]);''', ""), (' self.until(lambda: not beside())', ""))),          # an older service does not write how far an agent has come, nor say beside a tool that an answer lies there which nobody has fetched
@@ -179,6 +183,7 @@ def service(rev):
         f.write_text(was.replace("front.version()", repr(old)))
         put("test", d); (d / "hosted").mkdir(exist_ok=True); [shutil.copy2(f, d / "hosted") for f in ours(REPO)]; pages_by(d, (REPO / "server/front.py").read_text(), "app", "write")
         for x in (*(f"web/{x}" for x in {"app.html", *front.KINDS, *front.IN}), "tools/compare.py"): shutil.copy2(REPO / x, d / x)
+        put("posthog", d)                                                       # what hides the words of a recording goes out in one piece with the page, and no browser keeps either (front.ALWAYS)
         f = d / "test/test_chains.py"; now = f.read_text()
         for a, b in later(d): now = now.replace(a, b)
         f.write_text(now); n, bad = walk(d, had)

@@ -45,7 +45,7 @@ Open source under the MIT licence, and free. Anyone can run it themselves, or us
 - The notices that wake a session are Chinese; the guide and the tools speak English. `how` in a letter, which says how to read it, is in the language of the person: the one of the browser in which they last spoke over a report, else of the phones that are notified, and Chinese where neither is known. The names of its fields and their values, `from` among them, are the same in both.
 - Speech is mostly Chinese with English terms. Phones are used in both orientations.
 - Over a report they can type instead of speaking: a key opens a field, and 「发送」 beside the words sends them like a tap, with a few seconds to take them back.
-- A report that asked for an approval and got remarks instead says so: on its page what was not approved, and in the letter `not_approved`. It is open, and no refusal. No comment and what is only taken back say nothing of it, nor does a second letter beside an approval that held when it was sent.
+- A report that asked for an approval and got remarks instead stays open for it, and that is no refusal: the letter says `not_approved`, and below what they sent the act stands with its button, as below the report. Whoever comes round to it taps there: it goes out like every change, with the remarks, in one letter that takes the place of the one before. No comment and what is only taken back say nothing of it, nor does a second letter beside an approval that held when it was sent.
 - The person's words are ready to be checked about a second after they stop. They can leave; a notification says so, or
   that it could not be read or nothing was understood.
 - A stop is a pause: they stay where they are in the report,

@@ -147,7 +147,7 @@ class Bench(unittest.TestCase):
     def clear(self):
         signal.alarm(0)
         if self.rex and not self.rex.end(): self.fail(f"Rex did not end {self.rex.id}. Its home stays: {self.home.at}")
-        if at := getattr(self.home, "at", None): shutil.rmtree(at, ignore_errors=True)
+        if at := getattr(self.home, "at", None): shutil.rmtree(at, ignore_errors=True); at.touch()          # an empty file: a program that only now begins to wait beside a session would make its folder anew, and wait there for 30 days
     def script(self, text=None, *option, **env): f = self.home.work / "connect.sh"; f.write_text(SCRIPT if text is None else text); self.home.env.update(env); return self.home.run("/bin/sh", f, *option)
     def config(self, client="codex", folder=None): return (self.home.at / (folder or ("." + client)) / "config.toml" if client == "codex" else self.home.at / (folder or "") / ".claude.json")
     def servers(self, folder=None): f = self.config("claude", folder); return json.loads(f.read_text()).get("mcpServers", {}) if f.exists() else {}
@@ -644,9 +644,9 @@ class Sessions(Bench):
     def steps(guide):
         """The commands of the guide, step by step."""
         part = guide.partition("## Set up")[2].partition("\n## ")[0]; return [re.findall(r"^ {7}(\S.*)$", x, re.M) for x in re.split(r"(?m)^\d\. ", part)[1:]]
-    def open(self, who, name):
+    def open(self, who, name, trust="Trust all and continue"):
         """A new session. What stands before the prompt the first time is gone through by key."""
-        s = self.rex.open(name, self.home.work, self.home.command(who, *(("--permission-mode", "default") if who == "claude" else ("--no-daemon", "--ask-for-approval", "on-request")))); ready = r"\? for shortcuts" if who == "claude" else r"Ask Codex to do"; pages = "text style that|Press Enter to continue|Trust this folder|Do you trust|Hooks need review"; wanted = {"Trust this folder": "Yes, I trust this folder", "Hooks need review": "Trust all and continue"}; calm, before = 0, None
+        s = self.rex.open(name, self.home.work, self.home.command(who, *(("--permission-mode", "default") if who == "claude" else ("--no-daemon", "--ask-for-approval", "on-request")))); ready = r"\? for shortcuts" if who == "claude" else r"Ask Codex to do"; pages = "text style that|Press Enter to continue|Trust this folder|Do you trust|Hooks need review"; wanted = {"Trust this folder": "Yes, I trust this folder", "Hooks need review": trust}; calm, before = 0, None
         while calm < 10 * max(1, 2 * os.getloadavg()[0] / os.cpu_count()):       # the prompt can be there for a moment before a page comes over it, three seconds on a busy computer, and more on one that has more to do than it can
             m = s.see(f"{pages}|{ready}")[0]
             if re.fullmatch(ready, m): calm += 1; before = None; time.sleep(.3); continue
@@ -832,6 +832,14 @@ class Sessions(Bench):
         a.key("ctrl+u"); a.type("ASK Porto"); a.see("MY TURN ENDS[^☃]*MY TURN ENDS|ASK Porto[^☃]*MY TURN ENDS"); time.sleep(3); id = waits()[0].name[:36]; a.key("ctrl+c"); a.key("ctrl+c"); a.see("codex resume"); pid = os.readlink(waits()[0]).partition("-")[0]; answers("Porto"); end = time.time() + 40
         while not subprocess.run(["kill", "-0", pid], capture_output=True).returncode and time.time() < end: time.sleep(.3)
         self.assertLess(time.time(), end); self.assertEqual((len(waits()), len(self.told)), (1, 1)); (self.home.bin / "codex").unlink(); (self.home.bin / "codex").symlink_to(where("codex")); c = self.rex.open("c", self.home.work, self.home.command("codex", "--no-daemon", "resume", id)); c.see(r"ASK Porto[^☃]*THE ANSWER IS 明天", 40); time.sleep(3); self.assertEqual((len(self.told), waits()), (2, []))          # told twice of it, by the line and at the beginning, it fetches it once
+    def test_a_codex_session_whose_hooks_nobody_trusted_says_so(self):
+        """Nothing waits beside it then, and Codex says so to nobody. The agent hears it with the reply to its next call, and tells the person."""
+        r = self.script(None, "--only"); self.assertNotIn("Not done", r.stdout); self.sign_in("codex"); self.reviewed = []; mind = self.mind
+        p = mock.patch.multiple(mcp, HOLD=6, GRACE=5); p.start(); self.addCleanup(p.stop)
+        MODEL.mind = lambda who, last: tool(who, "wait_for_answer", id=m[1]) if (m := re.search(r"An answer is there\. Call wait_for_answer with id ([a-z0-9-]+)", last)) else "NOBODY WILL WAKE ME" if "will not wake this session" in last else "IT WILL WAKE ME" if "No answer yet" in last else mind(who, last)
+        a = self.open("codex", "a", "Continue without trusting"); self.assertEqual(self.reviewed, ["3"]); a.type("ASK Lisbon"); a.see("NOBODY WILL WAKE ME", 40)
+        b = self.open("codex", "b"); b.type("ASK Porto"); b.see("IT WILL WAKE ME", 40); self.assertNotIn("NOBODY", b())
+        q, = [x for x in json.loads(ANNA.get("/api/home")[1])["surveys"] if x["title"] == "Porto"]; ANNA.api(f"save/{q['id']}/a", {"choice": "明天"}); H.due(); b.see("THE ANSWER IS 明天", 45)
     def test_a_codex_session_that_was_restarted_asks_again(self):
         """The computer went down with what waited beside the session, and the person answered meanwhile. Opened again it lies still, for Codex runs what belongs to the beginning only with the first turn: one word there, whatever it is, and the answer is fetched. Where none is there yet, it waits again and wakes by itself."""
         r = self.script(None, "--only"); self.assertNotIn("Not done", r.stdout); self.sign_in("codex"); self.reviewed = []; d = self.home.at / ".cache/musagetes/waiting"; waits = lambda: sorted(f for f in d.glob("[!.]*") if not had(f)); mind = self.mind; AGAIN = r"this session was waiting for the person when"
