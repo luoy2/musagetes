@@ -14,7 +14,7 @@ This holds for every screen of the app and for every page an agent sends through
   questionnaire that was sent: one question first, whether to overwrite the answer and send it again to the session that asked.
 - The agent is told of everything they did for it at once, a minute after the last of it. Five minutes after the first it goes out in any
   case; that limit is ours. It is stored at once, and what is changed or taken back meanwhile leaves no trace.
-- What was said over a report is checked first: when they stop, their own words, which they correct, then 「发送」. A stop is a pause: they stay in the report, with one button to talk on and one to send.
+- What was said over a report is checked first: when they stop, their own words, which they correct, then 「发送」. A stop is a pause: they stay in the report, with one button to talk on, one to type and one to send.
   Never take them away from what they read, say or write.
 - Sending is the reward: a short, professional moment that makes finishing feel good. A tap skips it, and it runs
   only once the service has the answer. No music, no mythology, no celebration kitsch.

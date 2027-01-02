@@ -2,7 +2,7 @@
 // page around it, and it leaves the report as it was sent: no attribute, no style, no element. What is drawn over it, the app draws outside.
 (() => {
   // The report's own scripts may use any name for themselves, so what we need of the window is taken before they run.
-  const { parent, performance, CSS } = window, [setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame, getComputedStyle, addEventListener, scrollBy] = ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'addEventListener', 'scrollBy'].map(n => window[n].bind(window))
+  const { parent, performance, CSS } = window, [setTimeout, clearTimeout, requestAnimationFrame, cancelAnimationFrame, getComputedStyle, addEventListener, scrollBy, getSelection] = ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame', 'getComputedStyle', 'addEventListener', 'scrollBy', 'getSelection'].map(n => window[n].bind(window))
   // A page's rules do not cover WebRTC, which could carry the report out. Without these names there is no way to start it,
   // and a page inside the report, which would have them again, runs no scripts.
   for (const k of ['RTCPeerConnection', 'webkitRTCPeerConnection']) try { Object.defineProperty(window, k, { value: undefined }) } catch {}
@@ -132,7 +132,7 @@
     if (again && !hold) drop(); else if (b) tapped = { id: name.get(b), e: b, spot, lies: lies(b), said: !!hold }
     if (b) { if (hold) { hold.loose = hold.guess = hold.came = false; hold.at = Date.now(); keep(name.get(b)) } look() }
     // A tap that lets go of a block in a pause is about nothing they say.
-    say({ type: 'tap', ...again && aim && !hold ? { id: null, text: '' } : { id: name.get(b) || null, text: txt(cell || own, 240), row: row ? txt(row, 300) : undefined, column: head && head !== cell ? txt(head, 60) : undefined, works, near: !b && !cell && own?.parentElement ? txt(own.parentElement, 160) : undefined, section: section(t) }, x: Math.round(e.clientX), y: Math.round(e.clientY) })
+    say({ type: 'tap', ...again && aim && !hold ? { id: null, text: '' } : { id: name.get(b) || null, text: txt(cell || own, 240), row: row ? txt(row, 300) : undefined, column: head && head !== cell ? txt(head, 60) : undefined, works, selects: !!String(getSelection()) || undefined, again: again || undefined, near: !b && !cell && own?.parentElement ? txt(own.parentElement, 160) : undefined, section: section(t) }, x: Math.round(e.clientX), y: Math.round(e.clientY) })
     if (again && hold) drop()                    // it is about what they say now, and not about what comes after it
     setTimeout(() => { view(); look() }, 400)   // a tap may show something that was already there, hidden
   }, true)

@@ -930,9 +930,9 @@ const kept=(()=>{
 })()
 // What the service has of this already was sent, although nobody here heard of it any more.
 function arrived(state,rows){
- const note=rows.find(r=>r.id===state.asked?.id)||rows.find(r=>r.id===state.noteId)
+ const note=rows.find(r=>r.id===state.asked?.id)||rows.find(r=>r.id===state.noteId),elsewhere=state.asked&&state.asked.to?.path!==state.to?.path          // the same words, and about another part by now
  if(note)delete state.asked
- if(note&&words(note)===state.note.trim())state.note=''
+ if(note&&!elsewhere&&words(note)===state.note.trim())state.note=''
  if(note&&!state.note){delete state.noteId;delete state.to}
  else if(note)state.noteId=noteId()                       // other words than those that came there: a remark of its own
  for(const r of rows)if(state.left?.get(r.id)===words(r))state.left.delete(r.id)
@@ -976,7 +976,7 @@ function outlive(x){
  if(housed(from,x.rows).length>x.rows.length)return
  for(const [id,text] of [...from.left||[],...from.editing?[[from.editing.id,from.editing.text]]:[]]){const r=x.rows.find(r=>r.id===id);if(text.trim()&&words(r)!==text){kept.moved(['draft',x.todo,id],['letter',x.todo,id]);(to.left??=new Map()).set(id,text)}}
  if(from.note.trim()&&to.note.trim()){Object.assign(from,{editing:null,left:new Map()});return}          // once the other one is sent
- if(from.note.trim()){kept.moved(['draft',x.todo],['letter',x.todo]);Object.assign(to,{note:from.note,noteId:from.noteId})}
+ if(from.note.trim()){kept.moved(['draft',x.todo],['letter',x.todo]);Object.assign(to,{note:from.note,noteId:from.noteId,to:from.to&&{...from.to,carried:true}})}          // carried: nobody sees it there before it is added, and it was framed when they wrote this
  drafts.delete(x.todo)
 }
 // The same for an answer: once its question has left the list, what they wrote on stands in the letter.
@@ -1825,10 +1825,11 @@ function putText(field,text){
  }
  else if(key==='word')jot(text)
  else{
-  const state=v.pad||getPad(drafts,v.doc.id)
+  const state=atHand()
   if(key==='typed')v.typing=true                           // emptied, it closes when they tap elsewhere and not under their hands
   if(state.noteId&&[onWay,state.theirs,kept.going].includes(state.noteId)&&text.trim()!==state.note.trim())state.noteId=noteId()       // what they write while the first is on its way is a remark of its own. It may be on its way from another page
-  state.note=text;if(text.trim())state.noteId??=noteId();else delete state.noteId          // from the first word on: it may be sent, and the page be gone before it hears of that
+  if(!state.note.trim()&&!covered)delete state.to           // begun where the report is not in sight, words are about no part of it. Those begun beside it keep theirs wherever they go on
+  state.note=text;if(text.trim())state.noteId??=noteId();else{delete state.noteId;if(state.to?.carried){delete state.to;showMarks()}}          // from the first word on: it may be sent, and the page be gone before it hears of that
   if(key==='typed')outdated()
   labelSend()
  }
@@ -2017,10 +2018,11 @@ function reportControls(){
  if(v.recording)return footer('<div class="capture">'+circle('discard','trash',say`丢弃录音`)+'<time>00:00</time><div class="meter" aria-hidden="true">'+('<i></i>'.repeat(15))+'</div></div>'+recorder('stop'))
  if(v.moving)return footer('<span class="carried">'+v.moving.map(id=>copy((v.letter?v.pad:drafts.get(d.id)).rows.find(x=>x.id===id)?.text||'')).join('<br>')+'</span>')
  if(v.reference)return footer(v.letter.editable?editor('add',v.pad.note,say`补充一句`,say`添加`):primary('back',say`返回`))
- if(d.stage)return footer((none?spent():'')+(d.stage==='working'?thinking(true):'')+primary('check',say`核对并发送`)+recorder())             // a stop is a pause: they talk on, or send
+ const key=btn('type',icon('keyboard'),'type',say`打字`)
+ if(d.stage==='ready'&&v.typing)return footer(editor('typed',getPad(drafts,d.id).note,say`写下意见`,say`添加`)+recorder())          // it joins what they said, and goes with it
+ if(d.stage)return footer((none?spent():'')+(d.stage==='working'?thinking(true):d.stage==='ready'?key:'')+primary('check',say`核对并发送`)+recorder())             // a stop is a pause: they talk on, or send
  const note=getPad(drafts,d.id).note,type=()=>editor('typed',note,say`写下意见`,say`发送`)
  if(only(d))return footer(type()+recorder())
- const key=btn('type',icon('keyboard'),'type',say`打字`)
  if(v.product){const give=btn('share',icon('export')+say`分享`,'secondary');return (v.shared?'<div class="error">'+esc(v.shared)+'</div>':'')+footer(none?spent(give)+type():key+give+recorder())}
  const act=btn('approve',d.approve?say`批准`:say`没有意见`,'primary','',d.approve?'subject':'')
  return footer((d.approve?'<span id="subject">'+esc(d.approve)+'</span>':'')+(none?spent(act)+type():key+act+recorder()))
@@ -2030,25 +2032,28 @@ function outdated(){if(stale(v.problem)){delete v.problem;$('.alert')?.remove();
 // The bar alone is drawn anew: a finger may be on its way to something above it.
 function typing(on){
  v.typing=on
+ const state=getPad(drafts,v.doc.id)
+ if(!state.note.trim())state.to=on?v.tapped:undefined
+ delete v.tapped
  const t=document.createElement('template');t.innerHTML=reportControls()
  $('footer').replaceWith(t.content.querySelector('footer'))
- outdated();setMicAvailability();sighted();strip();stripped.disconnect();if(ground())stripped.observe(ground())
+ outdated();setMicAvailability();sighted();strip();stripped.disconnect();if(ground())stripped.observe(ground());showMarks()
  const form=on&&$('footer .typed'),field=form&&form.querySelector('textarea')
  if(!field)return
- sizeField(field);field.focus()
+ sizeField(field);field.focus();field.setSelectionRange(field.value.length,field.value.length)          // they write on where they were
  if(!reduced()&&form.animate)form.animate([{opacity:.6},{opacity:1}],200)
 }
-const untyped=()=>v.page==='doc'&&v.typing&&!plan?.spent&&!!$('footer .typed')&&!getPad(drafts,v.doc.id).note.trim()&&!capture()&&!pending&&!busy
+const untyped=()=>v.page==='doc'&&v.typing&&(!plan?.spent||v.doc.stage)&&!!$('footer .typed')&&!getPad(drafts,v.doc.id).note.trim()&&!capture()&&!pending&&!busy
 addEventListener('pointerdown',e=>{if(untyped()&&!e.target.closest?.('footer,.alert,#takeBack'))typing(false)},true)
-addEventListener('blur',()=>setTimeout(()=>{if(untyped()&&document.activeElement?.matches('iframe'))typing(false)}))          // a tap in the report itself is only told by that
 // Keep the sandbox mounted while recording. Moving an iframe resets its scroll.
 function openReport(doc,options={}){
+ unaimed(doc)
  go({page:'doc',reviews:v.reviews,doc,...options})
 }
 // What was said about a report waits on its own page until it is sent.
 const openDoc=(doc,chosen)=>ours(doc)||doc.stage&&doc.stage!=='working'?go(checking(doc)):openReport(doc,chosen?{chosen}:{})
 const writing=()=>v.page==='doc'&&v.doc.stage==='working'&&!v.reference&&!v.recording
-const checking=doc=>({page:'check',reviews:true,doc,pad:getPad(drafts,doc.id)})
+const checking=doc=>unaimed(doc)||({page:'check',reviews:true,doc,pad:getPad(drafts,doc.id)})
 function toCheck(d,fetched=false){
  delete v.recording
  const under=stack.at(-1)
@@ -2168,7 +2173,7 @@ function showMarks(){
  const paper=v.doc&&papers.get(v.doc.id)
  if(!paper?.ready||paper.frame.hidden)return
  const was=JSON.stringify(marked.map(x=>x.ref))
- marked=together((v.letter?rows():(v.doc.stage||v.recording)&&drafts.get(v.doc.id)?.rows||[]).filter(x=>x.place).map(x=>({ref:blockOf(x),texts:[x.text],ids:[x.id]})),v.heard,v.recording?speaking():[],v.letter&&v.pad.to?[{ref:blockOf(v.pad.to),texts:[]}]:[])
+ marked=together((v.letter?rows():(v.doc.stage||v.recording)&&drafts.get(v.doc.id)?.rows||[]).filter(x=>x.place).map(x=>({ref:blockOf(x),texts:[x.text],ids:[x.id]})),v.heard,v.recording?speaking():[],aimedAt()?[{ref:blockOf(aimedAt()),texts:[]}]:[])
  if(!v.recording||was!==JSON.stringify(marked.map(x=>x.ref)))paper.frame.contentWindow.postMessage({talk:'marks',ids:marked.map(x=>x.ref),at:v.at,round:++round},'*')
  delete v.at
  soon()
@@ -2200,6 +2205,11 @@ function holds(id,left){
  if(id)s.waits.set(id,{had:spokenAt(s,id),since:0})
  showMarks()
 }
+// What a typed remark is about: the part of the report they tapped last, with the field open or just before. It is framed for as long as the field is there; nothing tapped, it is about all of it.
+// So it is with what they add beside the report before they send.
+const typedIn=()=>v.letter||v.recording?null:v.page==='check'?v.doc.stage==='ready'?v.pad:null:v.page==='doc'&&$('footer .typed')?getPad(drafts,v.doc.id):null
+const aimedAt=()=>(v.letter?v.pad:typedIn())?.to
+const passage=to=>({path:to.path,place:to.place,at:{block_id:to.block,path:to.path,target:to.place,section:to.section}})
 // The name of a block, or what finds it in the report: a letter keeps only that.
 const blockOf=x=>x.block||{path:x.path,text:x.place}
 // What stands over a report is drawn in a layer of its own, outside of it: the report stays letter by letter as it was sent.
@@ -2272,14 +2282,32 @@ function frameOn(now){
  stood={spot,marked,id,from:left?from:null,since,shown:at.map((x,i)=>i===1?x+y:x)}
  return left>0
 }
+// A part that is framed nowhere any more is not meant, unless words stand there that were written about it.
+function unaimed(doc){const state=drafts.get(doc.id);if(state&&!state.note.trim())delete state.to}
+function aimTyped(to,again){
+ const state=typedIn()
+ if(!state){v.tapped=again&&v.let?.path===to.path?undefined:to;delete v.let;return}          // the report remembers a tap longer than this page does
+ if(pending||capture()||v.pad?.editing)return            // what they correct just now keeps its part
+ state.to=state.to?.path===to.path?undefined:to
+ if(state.noteId&&[onWay,state.theirs,kept.going,state.asked?.id,state.tried].includes(state.noteId))state.noteId=noteId()          // as with other words: what may have arrived already was about another part
+ kept.now();showMarks();outdated()
+ if((v.typing||v.page==='check')&&matchMedia('(hover:hover)').matches)$('footer .typed textarea,.add textarea').focus({preventScroll:true})          // the tap took the cursor into the report. A phone would show no keyboard for this
+}
+backend.onleft=frame=>{if(frame===covered){v.let=v.tapped;delete v.tapped}}          // they scrolled on
+let tappedAt=0
+addEventListener('blur',()=>{if(matchMedia('(hover:hover)').matches)return;const since=performance.now();setTimeout(()=>{if(tappedAt<since&&untyped()&&document.activeElement?.matches('iframe'))typing(false)},500)})          // a phone may tell the report of no tap beside all that stands in it
 backend.ontap=(frame,m,to)=>{
+ tappedAt=performance.now()
  if(remark()){remark().eye?.touched(frame);return}
  if(frame===covered)reveal(null)
  if(frame===covered&&to&&!m.works){                              // what opens or leads on in the report does that, and moves nothing
   const x=v.page==='letter'&&rows().find(x=>x.id===v.pad.editing?.id&&movable(x)),ids=v.moving||x&&[x.id]
   if(ids){if(!capture()&&!pending&&!busy)moveTo(to,ids)}           // also what they are correcting beside the report, and never while they dictate
-  else if(v.letter?.editable){v.pad.to=v.pad.to?.path===to.path?null:{path:to.path,place:to.place,at:{block_id:to.block,path:to.path,target:to.place,section:to.section}};kept.now();showMarks()}       // what they add now is about this
+  else if(m.selects);                                          // they marked words in it, to copy them
+  else if(v.letter?.editable){v.pad.to=v.pad.to?.path===to.path?null:passage(to);kept.now();showMarks()}       // what they add now is about this
+  else if((v.page==='doc'||v.page==='check')&&!v.letter&&!v.recording)aimTyped(passage(to),m.again)
  }
+ else if(frame===covered&&!to&&!m.works&&!m.selects&&untyped())typing(false)          // beside every part of it
  if(frame!==covered||!Number.isFinite(m.x)||!Number.isFinite(m.y)||layer.querySelectorAll('.tap').length>=20)return
  const e=Object.assign(layer.appendChild(document.createElement('i')),{className:'tap'})
  e.style.left=m.x+'px';e.style.top=m.y+'px';setTimeout(()=>e.remove(),1300)
@@ -2287,7 +2315,7 @@ backend.ontap=(frame,m,to)=>{
 // A circle around each block, and a pin on its upper right corner: the moving figure while they speak there, with a word that changes, and until the words have come; then a sign that something was said.
 const PIN=26
 function encircle(){
- const had=new Map([...layer.querySelectorAll('.about')].map(e=>[e.dataset.of,e])),W=over.clientWidth,H=over.clientHeight,s=v.recording&&capture(),chosen=v.letter&&v.pad.to&&JSON.stringify(blockOf(v.pad.to))
+ const had=new Map([...layer.querySelectorAll('.about')].map(e=>[e.dataset.of,e])),W=over.clientWidth,H=over.clientHeight,s=v.recording&&capture(),chosen=aimedAt()&&JSON.stringify(blockOf(aimedAt()))
  for(const {at,row,of} of spot.said){
   if(!of.length)continue
   const refs=of.map(i=>marked[i].ref),key=JSON.stringify(refs[0]),edge=row?1:6
@@ -2377,6 +2405,7 @@ function writeAgain(){
 holding.with(backend,{place:d=>{if(!docs.some(x=>x.id===d.id))docs.push(d)},closed:setMicAvailability,handed:handedOver,rested})
 function record(){
  if(holding.now||holding.closing()||stranger())return
+ unaimed(v.doc);delete v.tapped;delete v.typing
  const page=v,paper=papers.get(page.doc.id)
  if(paper&&!paper.ready){                                // what is said over half a report has no place in it
   if(page.awaits)return
@@ -2571,7 +2600,7 @@ function stored(state,x,text,open){
 }
 // text: the new words, the new answer to a question, or null to take the row back. ask: it is changed only as long as the agent was not told, and otherwise they are asked.
 function changeRow(x,text,change,undo,ask){
- if(v.page==='check')return changeDraft(x,text)
+ if(v.page==='check'||v.page==='doc'&&!v.letter)return changeDraft(x,text)
  const state=v.pad,letter=v.letter
  return changeSent({[x.id]:x.added?{text,at:x.at}:text},held=>{
   stored(state,x,text,!held&&asked.get(letter.todo)?.some(q=>q.id===x.id))         // held: nobody was told, so it is back in the list at once
@@ -2643,14 +2672,15 @@ function commitEdit(){
  v.pad.editing=null;render()
 }
 // Before it is sent, a change is only kept. A deleted row can be taken back for a few seconds.
-const draftChange=(x,text)=>text===null?{gone:true}:x.ask?{answer:text}:{summary:text}
+const draftChange=(x,text)=>text===null?{gone:true}:x.ask?{answer:text}:x.added?{summary:text,at:x.at}:{summary:text}
 function changeDraft(x,text){
- const page=v,state=v.pad,id=v.doc.id
- return onDraft(()=>{if(x.added)onItsWay(x.id);return backend.edit(id,x.id,draftChange(x,text),state.page)},say`修改没保存`,()=>{
+ const page=v,state=atHand(),id=v.doc.id
+ return onDraft(()=>{if(x.added)state.tried=onItsWay(x.id);return backend.edit(id,x.id,draftChange(x,text),state.page)},say`修改没保存`,()=>{
   const at=stored(state,x,text)
-  page.scroll=mainScroll();render()
+  if(v!==page||page.page!=='doc'){page.scroll=mainScroll();render()}
+  else{$('.alert')?.remove();if(state.note.trim()){showMarks();strip()}else typing(false)}          // they wrote on meanwhile: nothing is drawn anew under their hands
   if(text===null)offer(()=>looked(state,id,()=>backend.edit(id,x.id,{gone:false},state.page)),()=>{turned(state);if(!state.rows.some(r=>r.id===x.id))state.rows.splice(at,0,x);if(v.pad===state)render()})
- },text===null?null:()=>x.added||state.editing?.id===x.id?goOn(state):state.moved===x.id?addMoved(state):null,undefined,x.id)          // what they changed may have gone into the field below: alone there it can be tried again, and beside other words nobody guesses
+ },text===null?null:()=>x.added||state.editing?.id===x.id?goOn(state):state.moved===x.id?addMoved(state):null,x.added&&text!==null?()=>{if(state.note.trim())return addNote();delete v.problem;v.scroll=mainScroll();render()}:undefined,x.id)          // what they changed may have gone into the field below: alone there it can be tried again, and beside other words nobody guesses
 }
 // The draft as it is there now. page: as it was read. With it the service refuses what is meant for a row that another device was at since then.
 function takeIn(state,got){turned(state);const rows=got.items.map(asRow);arrived(state,rows);state.rows=housed(state,rows,true);state.page=got.page}
@@ -2664,10 +2694,10 @@ async function looked(state,id,undo){
  return 'here'
 }
 // What a try again does: it sends the one field that has words of theirs. With two each has its own button, and nobody guesses which was meant.
-const goOn=state=>{const id=state.editing?.id;return id===undefined?addNote:state.note.trim()?null:()=>v.pad.editing?.id===id?commitEdit():render()}
+const goOn=state=>{const id=state.editing?.id;return id===undefined?addNote:state.note.trim()?null:()=>{if(v.pad?.editing?.id===id)return commitEdit();delete v.problem;render()}}
 // Before it is sent, and the service has something else by now. Still to be sent: what is there is shown, and they look at it first. Sent from another device: they go on in its letter, if it is found and none of their words wait there already. Else nothing here is touched. again: gives what a try again does; none where no words are at stake. always: that is what it does whatever went wrong, also while it was looked at what is there.
 function onDraft(task,fallback,then,again,always,row){
- const page=v,d=v.doc,state=v.pad,news=say`又有新内容，看一下再发`
+ const page=v,d=v.doc,state=atHand(),news=say`又有新内容，看一下再发`
  let sent=null,seen=false
  const run=async()=>{
   try{await task()}
@@ -2731,11 +2761,13 @@ function moveTo(to,ids){
 }
 const noteId=()=>'note-'+Date.now().toString(36)+'-'+(++changeNumber)
 const requestId=()=>[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join('')
+// Over a report they paused at, what they add joins the draft, as on the check page.
+const atHand=()=>v.pad||getPad(drafts,v.doc.id)
 // A note keeps its ID across retries.
 function addNote(){
- const state=v.pad,text=state.note.trim()
+ const state=atHand(),text=state.note.trim()
  if(!text)return
- return changeRow({id:state.noteId??=noteId(),added:true,...covered&&state.to},text)
+ return changeRow({id:state.noteId??=noteId(),added:true,...state.to},text)
 }
 // As long as nothing else stands there by then.
 const addMoved=(state,text=state.note.trim(),id=state.noteId)=>()=>{if(state.note.trim()===text&&state.noteId===id)return addNote();delete v.problem;v.scroll=mainScroll();render()}
@@ -2843,10 +2875,10 @@ function sendDraft(){
  const page=v,d=v.doc,state=v.pad,none=saysNone()
  const retry=()=>{if(rows().length||v.pad.note.trim()||none&&v.fetched)return sendDraft();delete page.problem;page.scroll=mainScroll();render()}          // the words that did not go are gone from the field: no word is left to send, and to say that there is none is a tap of its own, on the button that says so, once it has been read what is there
  return onDraft(async()=>{
-  const e=state.editing,said=e?.text.trim(),note=state.note.trim(),id=note&&onItsWay(state.noteId??=noteId()),x=e&&state.rows.find(r=>r.id===e.id),put=async(x,text)=>{await backend.edit(d.id,x.id,draftChange(x,text),state.page);stored(state,x,text)}
+  const e=state.editing,said=e?.text.trim(),note=state.note.trim(),id=note&&(state.tried=onItsWay(state.noteId??=noteId())),x=e&&state.rows.find(r=>r.id===e.id),put=async(x,text)=>{await backend.edit(d.id,x.id,draftChange(x,text),state.page);stored(state,x,text)}
   if(x&&said&&said!==words(x))await put(x,said)
   if(e&&(x||!said)&&state.editing===e&&e.text.trim()===said)state.editing=null
-  if(note)await put({id,added:true},note)
+  if(note)await put({id,added:true,...state.to},note)
   await backend.send(d.id,state.rows.map(r=>r.id),state.page)          // as it was read here last: what another device did since then they see first
  },say`发送失败`,()=>{offer(null);through(d.id);holding.told(d.id);trail.push({doc:d.id});finished(true)},()=>retry,retry)
 }
@@ -3220,27 +3252,28 @@ app.onclick=async e=>{
  case 'delete':return changeRow(rows()[i],null)
  case 'add':return addNote()
  case 'typed':{                                           // over a report nobody spoke about: it is sent like a tap, and a try again is the same request
-  const d=v.doc,state=getPad(drafts,d.id),text=state.note.trim(),undo=requestId()
+  const d=v.doc,state=getPad(drafts,d.id),text=state.note.trim(),to=state.to,undo=requestId(),about=x=>x?.path
+  if(d.stage)return addNote()
   if(!text)return
   if(!papers.get(d.id)?.ready)return half(d)
   const product=v.product
   // Tried once more, by whichever button, what stands in the letter decides. The same words go again as the same request first: then that is settled. Words they gave up are never sent for that. As they sent it, it is taken away when they say something else now. What was changed or taken back elsewhere is left alone.
-  return write(aslong(()=>state.note.trim()===text,async()=>{
+  return write(aslong(()=>state.note.trim()===text&&about(state.to)===about(to),async()=>{
    const field=$('footer .typed textarea');if(field)field.readOnly=true          // nothing is written on while it is on its way. When it does not get out the bar is drawn anew
-   const last=state.asked,put=({id,text,change,page})=>backend.correct(d.id,{[id]:text},change,false,page);const same=!!last&&last.text===text;let stays,again
+   const last=state.asked,put=({id,says,change,page})=>backend.correct(d.id,{[id]:says},change,false,page),as=!!last&&about(last.to)===about(to),same=as&&last.text===text;let stays,again
    if(last){
     if(same)await put(last).catch(e=>{if(e.status!==409)throw e})
     const there=await reached(d.id,state),now=there&&words(there)
-    if(now===text){if(!same)last.stays=true;return}          // their other device says so already: it is not for this page to take back
-    if(now===last.text&&there.path)stays=there          // a passage was named for it there, and it stays with that
-    else if(now===last.text)await put({...there,text:null,change:last.undo})
+    if(now===text&&(as||about(there)===about(to))){if(!same)last.stays=true;return}          // their other device says so already: it is not for this page to take back
+    if(now===last.text&&as&&there.path&&there.path!==about(to))stays=there          // a passage was named for it there, and it stays with that
+    else if(now===last.text)await put({...there,says:null,change:last.undo})
     again=!there&&!same&&last.id          // nothing is known of it: under its number, so that it can never stand beside this
    }
-   const out=id=>{state.asked={id,text,change:requestId(),undo:requestId(),page:stays?.page,stays:!!stays};onItsWay(id);return put(state.asked).catch(e=>{if(e.status>=400&&e.status<500)state.asked=stays?last:undefined;throw e})}          // refused, it is not there
+   const out=id=>{state.asked={id,text,to,says:!stays&&(to||last?.to)?{text,at:to?.at}:text,change:requestId(),undo:requestId(),page:stays?.page,stays:!!stays};onItsWay(id);return put(state.asked).catch(e=>{if(e.status>=400&&e.status<500)state.asked=stays?last:undefined;throw e})}          // refused, it is not there
    return out(stays?.id||again||(last?noteId():state.noteId??=noteId())).catch(e=>{if(!again||e.status!==409)throw e;return out(noteId())})          // that number is not to be had any more
   }),say`没有发出`,()=>{
-   const {id,change,stays}=state.asked;delete state.asked;noted(state,{id,added:true},text);through(d.id)
-   offer(!stays&&(()=>backend.undo(d.id,undo,change)),()=>{const back=docs.find(x=>x.id===d.id)||product&&d;kept.again();const now=getPad(drafts,d.id),more=now.note.trim();Object.assign(now,{note:more.startsWith(text)?more:[text,more].filter(Boolean).join('\n'),noteId:noteId()});home(true);if(back)openReport(back,product?{product}:{})})
+   const {id,change,stays}=state.asked;delete state.asked;noted(state,{id,added:true,path:to?.path},text);through(d.id)
+   offer(!stays&&(()=>backend.undo(d.id,undo,change)),()=>{const back=docs.find(x=>x.id===d.id)||product&&d;kept.again();const now=getPad(drafts,d.id),more=now.note.trim();Object.assign(now,{note:more.startsWith(text)?more:[text,more].filter(Boolean).join('\n'),noteId:noteId(),to:now.to||to});home(true);if(back)openReport(back,product?{product}:{})})
    trail.push({doc:d.id});finished(true)
   })}
  // The next report opens by itself under the same finger. A second click meant for the last one approves nothing.

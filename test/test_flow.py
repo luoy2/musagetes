@@ -399,6 +399,14 @@ class Flow(Base):
         self.assertEqual([r["id"] for r in self.card("letters", t)["rows"]], ["a", "c"]); self.assertEqual([q["id"] for q in self.card("surveys", t)["questions"]], ["b"]); self.post("correct/" + t, {"b": None}, 409)
         self.post("correct/" + t, {"a": "改天再说", "note-1": "另外一句"}); self.due(t); clock.second(); c = self.last(t); self.assertEqual((next(a for a in c["answers"] if a["id"] == "a")["text"], c["remarks"]), ("改天再说", ["另外一句"]))
         n = len(self.letters(t)); self.post("correct/" + t, {"c": "今天"}); self.due(t); clock.second(); self.assertEqual(len(self.letters(t)), n)                       # the same answer again is no news
+    def test_the_list_does_not_read_the_whole_log_for_each_letter(self):
+        """What the list asks for again and again finds its lines of the log by their number: read through for every letter, it took a hundred times as long with ten times the letters."""
+        seen = []; self.ask("a")
+        def walk(n): seen.extend([n.get("Index Cond", "")] if n.get("Relation Name") == "act" and n["Node Type"] != "Bitmap Heap Scan" or str(n.get("Index Name", "")).startswith("act_") else []); [walk(x) for x in n.get("Plans", [])]
+        with HOST.transaction(force_rollback=True):          # with a log as long as somebody has after a week
+            sql("insert into act (person_id, seq, at, kind, by) select %s, 1000000 + n, now(), 'imported', 'service' from generate_series(1, 2000) n", web.PERSON); sql("analyze act")
+            walk(HOST.execute("explain (format json) " + store.DONE, {"at": None, "id": "", "tongue": "zh", "asked": None, "todo": None, "words": None, "n": 41}).fetchone()[0][0]["Plan"])
+        self.assertGreaterEqual(len(seen), 2); [self.assertRegex(cond, r"\bseq = ") for cond in seen]
     def test_a_session_without_a_name_is_told_by_the_folder_it_works_in(self):
         """Never by its number. An older one tells it when it comes back; the first one stays, and a name goes before it."""
         def asked(**kw): t = self.ask("a", **kw); self.post(f"save/{t}/a", {"choice": "今天"}); self.due(t); return t

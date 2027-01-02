@@ -75,14 +75,15 @@ const backend = (() => {
     const f = e.data?.talk === 1 && [...document.querySelectorAll('iframe')].find(f => f.contentWindow === e.source), log = f && logs.get(idOf(f))
     if (e.data?.type === 'clip' && f) { keep(f, idOf(f), e.data, !f.clipped && log?.live ? (e.data.at - log.t0) / 1000 : 0); f.clipped?.(); return }
     if (!log || f.clipped || !fits(f, e.data)) return
-    const { talk, at, ...m } = e.data
+    const { talk, at, selects, again, ...m } = e.data
     // Drawn now, since the report may look different later. After a tap, or when the page has drawn itself again, it is drawn anew.
     const draw = id => { if (!id || !log.live || log.t1 || log.asked.has(id)) return; log.asked.add(id); const x = { id, path: log.paths[id], text: log.blocks[id] }; asked(f, x); e.source.postMessage({ talk: 'clip', of: [x] }, '*') }
     if (m.type === 'look') draw(log.now = m.id)
     if (m.type === 'hold') draw(m.id)
     if (m.type === 'tap' || m.type === 'blocks') { if (m.type === 'tap') draw(m.id); clearTimeout(log.anew); log.anew = setTimeout(() => { log.asked?.clear(); draw(log.now); if (m.type === 'tap') draw(m.id) }, 500) }
     if (m.type === 'where') { backend.onwhere?.(f, at, m); return }                      // what the app marks has moved
-    if (m.type === 'tap') backend.ontap?.(f, m, m.id && log.blocks[m.id] && { block: m.id, path: log.paths[m.id], place: log.blocks[m.id].slice(0, 240), section: log.sections[m.id] })
+    if (m.type === 'tap') backend.ontap?.(f, selects || again ? { ...m, selects, again } : m, m.id && log.blocks[m.id] && { block: m.id, path: log.paths[m.id], place: log.blocks[m.id].slice(0, 240), section: log.sections[m.id] })
+    if (m.type === 'drop') backend.onleft?.(f)
     if (m.type === 'swipe') { backend.onswipe?.(m.right); return }
     if (m.type === 'view') for (const i of m.ids) log.seen.add(i)                    // also before the recording
     if (m.type === 'blocks') { Object.assign(log.blocks, m.blocks); Object.assign(log.sections, m.sections); Object.assign(log.paths, m.paths); return }
